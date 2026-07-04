@@ -39,6 +39,9 @@ export type Provider = 'anthropic' | 'google' | 'groq' | 'deepseek' | 'openai' |
 // Ollama local (Qwen 2.5-7B on VPS) — free, no API key
 const OLLAMA_HOST = process.env.OLLAMA_HOST || 'http://127.0.0.1:11434';
 const OLLAMA_MODEL = process.env.OLLAMA_MODEL || 'qwen2.5:7b-instruct-q4_K_M';
+// Model VIẾT DÀI local (03/07/2026 — Claude hết credit → caption local-first, không giới hạn token).
+// To hơn OLLAMA_MODEL (chat realtime cần nhanh). Đổi qua env, không cần sửa code.
+const OLLAMA_WRITER_MODEL = process.env.OLLAMA_WRITER_MODEL || 'qwen3:14b';
 
 interface RouteConfig {
   provider: Provider;
@@ -48,7 +51,9 @@ interface RouteConfig {
 
 // Mặc định — sẽ đọc override từ bảng settings (key: 'router_config' JSON)
 const DEFAULT_ROUTES: Record<TaskType, RouteConfig> = {
-  caption:       { provider: 'anthropic', model: 'claude-sonnet-4-6',      maxTokens: 1024 },
+  // 03/07/2026: caption (bài SEO + caption FB + reel) → Ollama LOCAL trước (không tốn token);
+  // lỗi/quá tải tự cascade sang Gemini (và Claude nếu tier premium + còn credit).
+  caption:       { provider: 'ollama',    model: OLLAMA_WRITER_MODEL,       maxTokens: 1024 },
   image_prompt:  { provider: 'google',    model: 'gemini-3.5-flash',       maxTokens: 400  },
   classify:      { provider: 'groq',      model: 'gemma2-9b-it',           maxTokens: 100  },
   reply_simple:  { provider: 'groq',      model: 'gemma2-9b-it',           maxTokens: 400  },
@@ -153,7 +158,7 @@ function defaultModelFor(p: Provider, task: TaskType): string {
   if (p === 'deepseek') return task === 'caption' || task === 'reply_complex' ? 'deepseek-chat' : 'deepseek-chat';
   if (p === 'openai') return task === 'caption' || task === 'reply_complex' ? 'gpt-4o' : 'gpt-4o-mini';
   if (p === 'mistral') return task === 'caption' || task === 'reply_complex' ? 'mistral-large-latest' : 'mistral-small-latest';
-  if (p === 'ollama') return OLLAMA_MODEL;
+  if (p === 'ollama') return task === 'caption' || task === 'etl_synthesize' ? OLLAMA_WRITER_MODEL : OLLAMA_MODEL;
   return '';
 }
 
@@ -169,56 +174,64 @@ interface GenInput {
  * Main entry point — gọi AI theo task type, tự route sang model phù hợp.
  */
 export async function generate({ task, system, user, maxTokensOverride }: GenInput): Promise<string> {
-  const baseRoute = resolveRoute(task);
-  const route: RouteConfig = maxTokensOverride && maxTokensOverride > baseRoute.maxTokens
-    ? { ...baseRoute, maxTokens: maxTokensOverride }
-    : baseRoute;
-  console.log(`[router] ${task} → ${route.provider}/${route.model}${maxTokensOverride ? ` (maxTokens=${route.maxTokens})` : ''}`);
-
-  try {
-    let result: { text: string; inTok: number; outTok: number };
-    switch (route.provider) {
-      case 'anthropic':
-        result = await callAnthropic(route, system, user);
-        break;
-      case 'google':
-        result = await callGemini(route, system, user, task);
-        break;
-      case 'groq':
-        result = await callGroq(route, system, user);
-        break;
-      case 'deepseek':
-        result = await callDeepSeek(route, system, user);
-        break;
-      case 'openai':
-        result = await callOpenAI(route, system, user);
-        break;
-      case 'mistral':
-        result = await callMistral(route, system, user);
-        break;
-      case 'ollama':
-        result = await callOllama(route, system, user, task);
-        break;
-    }
-    logUsage({
-      task,
-      provider: route.provider,
-      model: route.model,
-      input_tokens: result.inTok,
-      output_tokens: result.outTok,
-      ok: true,
-    });
-    return result.text;
-  } catch (e: any) {
-    logUsage({
-      task,
-      provider: route.provider,
-      model: route.model,
-      ok: false,
-      error: e?.message || String(e),
-    });
-    throw e;
+  // 03/07/2026 — ERROR-CASCADE: trước đây fallback CHỈ khi thiếu key; lỗi API
+  // (hết credit 400, 429, timeout, mạng) là chết cứng → cron sinh bài tịt im lặng
+  // khi Claude hết credit. Giờ: lỗi ở provider nào → tự thử provider kế trong chain.
+  const tier = getAiTier();
+  const primary = DEFAULT_ROUTES[task].provider;
+  const chain = (FALLBACK_BY_TIER[tier][primary] || [primary]).filter(hasKey);
+  if (chain.length === 0) {
+    throw new Error(`Không có API key nào cấu hình cho task "${task}". Vào Cấu hình để nhập.`);
   }
+
+  let lastErr: any;
+  for (let i = 0; i < chain.length; i++) {
+    const p = chain[i];
+    const route: RouteConfig = {
+      provider: p,
+      model: p === primary ? DEFAULT_ROUTES[task].model : defaultModelFor(p, task),
+      maxTokens: DEFAULT_ROUTES[task].maxTokens,
+    };
+    if (maxTokensOverride && maxTokensOverride > route.maxTokens) route.maxTokens = maxTokensOverride;
+    console.log(`[router] ${task} → ${route.provider}/${route.model}${maxTokensOverride ? ` (maxTokens=${route.maxTokens})` : ''}${i > 0 ? ' [fallback]' : ''}`);
+    try {
+      const result = await callProvider(route, system, user, task);
+      logUsage({
+        task,
+        provider: route.provider,
+        model: route.model,
+        input_tokens: result.inTok,
+        output_tokens: result.outTok,
+        ok: true,
+      });
+      return result.text;
+    } catch (e: any) {
+      lastErr = e;
+      logUsage({
+        task,
+        provider: route.provider,
+        model: route.model,
+        ok: false,
+        error: e?.message || String(e),
+      });
+      const next = i + 1 < chain.length ? `thử ${chain[i + 1]}` : 'HẾT provider';
+      console.warn(`[router] ${task} FAIL ở ${route.provider} (${String(e?.message || e).slice(0, 140)}) → ${next}`);
+    }
+  }
+  throw lastErr;
+}
+
+async function callProvider(route: RouteConfig, system: string, user: string, task: TaskType): Promise<CallResult> {
+  switch (route.provider) {
+    case 'anthropic': return callAnthropic(route, system, user);
+    case 'google': return callGemini(route, system, user, task);
+    case 'groq': return callGroq(route, system, user);
+    case 'deepseek': return callDeepSeek(route, system, user);
+    case 'openai': return callOpenAI(route, system, user);
+    case 'mistral': return callMistral(route, system, user);
+    case 'ollama': return callOllama(route, system, user, task);
+  }
+  throw new Error(`Provider không hỗ trợ: ${route.provider}`);
 }
 
 type CallResult = { text: string; inTok: number; outTok: number };
@@ -383,7 +396,8 @@ async function callOllama(route: RouteConfig, system: string, user: string, task
   const t0 = Date.now();
   // Task-aware timeout: user-facing chat cần nhanh, background có thể chờ lâu.
   // reply_qwen = hội thoại realtime → 12s. Hết timeout thì throw để fallback sang Gemini.
-  const timeoutMs = task === 'reply_qwen' ? 12000 : 60000;
+  // reply_qwen realtime 12s; task viết dài (caption/etl) trên CPU cần hàng phút → 30 phút; còn lại 60s.
+  const timeoutMs = task === 'reply_qwen' ? 12000 : (task === 'caption' || task === 'etl_synthesize') ? 1_800_000 : 60000;
   try {
     const resp = await axios.post(
       `${OLLAMA_HOST}/api/chat`,
@@ -394,15 +408,22 @@ async function callOllama(route: RouteConfig, system: string, user: string, task
           { role: 'user', content: user },
         ],
         stream: false,
+        // qwen3 mặc định bật thinking → tắt cho task sinh nội dung (nhanh + output sạch)
+        ...(route.model.startsWith('qwen3') ? { think: false } : {}),
         options: {
           num_predict: route.maxTokens,
           temperature: 0.5,
+          // prompt bài SEO dài (trends + dữ liệu KS) → nới context cho task viết dài
+          ...((task === 'caption' || task === 'etl_synthesize') ? { num_ctx: 8192 } : {}),
         },
       },
       { timeout: timeoutMs, headers: { 'Content-Type': 'application/json' } }
     );
-    const text = resp.data?.message?.content;
+    let text = resp.data?.message?.content;
     if (!text) throw new Error('Ollama: không có text trả về');
+    // Phòng model thinking trả <think>…</think> lẫn trong content
+    text = String(text).replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+    if (!text) throw new Error('Ollama: chỉ trả thinking, không có nội dung');
     console.log(`[router/ollama] ${route.model} ${Date.now() - t0}ms`);
     return {
       text: String(text).trim(),
