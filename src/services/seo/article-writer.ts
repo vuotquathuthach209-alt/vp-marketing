@@ -359,8 +359,11 @@ QUY TẮC VIẾT NHƯ NGƯỜI THẬT (BẮT BUỘC — vi phạm = bài hỏng)
 - BẮT BUỘC ý kiến cá nhân + NHƯỢC ĐIỂM thật: "khu này ồn về đêm, ai khó ngủ
   nên tránh", "đường vào hơi khó tìm" — không chỉ toàn khen.
 - Câu DÀI ngắn xen kẽ. Có câu cụt 3-4 từ. Có câu kể lể dài.
-- Xưng "tôi"/"mình" như người từng tới thật. Kể 1 khoảnh khắc cụ thể.
-- Số liệu cụ thể (giá, giờ, khoảng cách, tên đường) — KHÔNG nói chung chung.
+- Xưng "tôi"/"mình" tự nhiên khi tả khu vực/cảm nhận chung — nhưng TRUNG THỰC
+  TUYỆT ĐỐI: KHÔNG nhận đã Ở/NGỦ/SỐNG tại chỗ nghỉ đang viết, KHÔNG bịa
+  trải nghiệm cá nhân kiểu "tôi đã sống ở đây gần một năm".
+- Số liệu cụ thể (giờ, khoảng cách, tên đường) LẤY TỪ DATA THẬT — KHÔNG bịa.
+  CẤM chữ "giá rẻ" + CẤM hứa hẹn mức giá ngoài DATA (luật 03/07/2026).
 - KHÔNG markdown bullet quá nhiều — viết văn xuôi như người kể chuyện.`;
 
 /** Build internal links + FAQ schema sau khi có body (tách pass 2 chung). */
@@ -424,7 +427,7 @@ ${h.monthly_price_from ? `- Thuê tháng từ: ${h.monthly_price_from}đ` : ''}`
 
   const keyword = `${typeLabel} ${h.district || h.city || ''}`.trim().toLowerCase();
 
-  const sys = `Em là người ${h.city || 'địa phương'} sống ở đây nhiều năm, từng tới ${h.name_canonical || h.name} thật. Viết review/giới thiệu ${typeLabel} này cho người sắp đặt phòng.
+  const sys = `Em là cây bút du lịch am hiểu ${h.city || 'địa phương'}, viết bài GIỚI THIỆU chi tiết ${typeLabel} ${h.name_canonical || h.name} cho người sắp đặt phòng — dựa 100% trên DATA THẬT bên dưới + hiểu biết khu vực. KHÔNG nhận là từng ở/ngủ tại đây.
 
 ${facts}
 
@@ -443,7 +446,7 @@ OUTPUT STRICT JSON (không markdown wrapper):
   "meta_description": "<140-160 chars có CTA>",
   "h1": "<biến thể title 60-80 chars>",
   "slug": "<lowercase-dash, không dấu, ≤80 chars>",
-  "body_md": "<1200-1600 từ Markdown. Mở bài bằng 1 khoảnh khắc/cảm nhận THẬT. 4-6 H2: vị trí & đường đi, phòng ốc thực tế, tiện ích đáng tiền/không, khu vực xung quanh ăn chơi, ai HỢP / ai KHÔNG hợp ở đây, mẹo đặt phòng. Kết 1 đoạn thật lòng (có nhược điểm). KHÔNG H1 trong body.>"
+  "body_md": "<1200-1600 từ Markdown. Mở bài bằng 1 chi tiết gợi hình về KHU VỰC (không bịa trải nghiệm ở tại chỗ nghỉ). 4-6 H2: vị trí & đường đi, phòng ốc thực tế, tiện ích đáng tiền/không, khu vực xung quanh ăn chơi, ai HỢP / ai KHÔNG hợp ở đây, mẹo đặt phòng. Kết 1 đoạn thật lòng (có nhược điểm). KHÔNG H1 trong body.>"
 }`;
 
   let body: any = null;
