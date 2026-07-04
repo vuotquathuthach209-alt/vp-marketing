@@ -492,7 +492,7 @@ export const PARTNER_THEMES: Array<{ slug: string; title_hint: string; angle: st
   { slug: 'dang-property-3-buoc', title_hint: 'Đăng khách sạn/homestay lên Sonder — quy trình 3 bước, 10 phút', angle: 'Hướng dẫn onboarding đối tác từng bước, đơn giản hóa' },
   { slug: 'tu-quan-ly-vs-nen-tang', title_hint: 'Tự quản lý booking hay qua nền tảng OTA — bài toán chi phí & công sức', angle: 'So sánh khách quan: thời gian, chi phí, độ phủ khách' },
   { slug: 'lap-phong-mua-thap-diem', title_hint: 'Lấp phòng trống mùa thấp điểm bằng khách thuê dài ngày', angle: 'Chiến lược doanh thu mùa vắng — long-stay, digital nomad' },
-  { slug: 'vi-sao-len-ota-noi-dia', title_hint: 'Vì sao chủ khách sạn Việt nên có mặt trên OTA nội địa', angle: 'OTA nội địa hiểu thị trường VN, commission hợp lý hơn OTA quốc tế' },
+  { slug: 'vi-sao-vao-he-thong-noi-dia', title_hint: 'Vì sao chủ khách sạn Việt nên vào một hệ thống đặt phòng nội địa', angle: 'Hệ thống nội địa hiểu thị trường VN, phí hợp lý hơn OTA quốc tế, có người đến tận nơi' },
 ];
 
 /**
@@ -510,7 +510,7 @@ export async function generatePartnerArticle(themeSlug?: string): Promise<Articl
     theme = PARTNER_THEMES.find(t => !recentSlugs.has(t.slug)) || PARTNER_THEMES[Math.floor(Math.random() * PARTNER_THEMES.length)];
   }
 
-  const sys = `Em là chuyên gia phát triển đối tác của Sonder Vietnam (nền tảng OTA bán phòng cho khách sạn/homestay đối tác). Viết bài thu hút CHỦ NHÀ / CHỦ KHÁCH SẠN đăng ký làm đối tác.
+  const sys = `Em là chuyên gia phát triển đối tác của Sonder Việt Nam (hệ thống chỗ nghỉ Sonder — kênh đặt phòng trực tuyến + bộ máy vận hành miễn phí cho khách sạn/homestay đối tác; KHÔNG tự xưng OTA/sàn — định vị 04/07/2026). Viết bài thu hút CHỦ NHÀ / CHỦ KHÁCH SẠN đăng ký làm đối tác.
 
 CHỦ ĐỀ: ${theme.title_hint}
 GÓC: ${theme.angle}
@@ -519,7 +519,7 @@ GIÁ TRỊ CỐT LÕI SONDER cho đối tác (dùng làm luận điểm, KHÔNG 
 - PMS quản lý khách sạn MIỄN PHÍ (phòng, booking, khách, lịch)
 - Chỉ phát sinh phí khi có giao dịch THẬT qua nền tảng (không phí cố định/setup)
 - Hỗ trợ cho thuê DÀI ngày lẫn NGẮN ngày → tối đa hóa doanh thu, lấp phòng trống
-- OTA nội địa hiểu thị trường VN
+- Đội ngũ nội địa hiểu thị trường VN, kiểm định tận nơi từng cơ sở
 
 ${ANTI_AI_RULES}
 
@@ -554,7 +554,7 @@ OUTPUT STRICT JSON (không markdown wrapper):
   const slug = body.slug ? slugify(String(body.slug)) : slugify(body.title);
   const wordCount = String(body.body_md).split(/\s+/).filter(Boolean).length;
   const keyword = theme.title_hint.toLowerCase().slice(0, 60);
-  const meta = await genMetadata({ keyword, title: body.title, bodyExcerpt: body.body_md, audienceNote: 'Audience: chủ khách sạn/homestay cân nhắc làm đối tác OTA.' });
+  const meta = await genMetadata({ keyword, title: body.title, bodyExcerpt: body.body_md, audienceNote: 'Audience: chủ khách sạn/homestay cân nhắc vào hệ thống Sonder.' });
   const faq = meta.faq;
 
   // CTA block cứng cuối bài (đảm bảo luôn có call-to-action B2B)
