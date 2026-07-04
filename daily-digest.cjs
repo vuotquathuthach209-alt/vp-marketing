@@ -15,17 +15,14 @@ const { execFileSync } = require('child_process');
   // ═══ v3: PHÒNG TRỐNG HÔM NAY + GBP POST thứ Hai — dữ liệu THẬT, đăng tay (luật trung thực) ═══
   const sendAvailability=async()=>{
     try{
-      let ro=process.env.DATABASE_URL_BOT_MKT_RO;
-      if(!ro){try{ro=(require('fs').readFileSync(ROOT+'/.env','utf8').match(/^DATABASE_URL_BOT_MKT_RO=(.+)$/m)||[])[1];}catch(e){}}
-      if(!ro){console.log('AVAIL_SKIP no RO url');return;}
-      const {Client:PgClient}=require(ROOT+'/node_modules/pg');
-      const pg=new PgClient({connectionString:String(ro).trim().replace(/^"|"$/g,'').split('?')[0]});
-      await pg.connect();
-      const q=await pg.query("SELECT h.name, h.city, COUNT(*)::int AS n FROM rooms r JOIN hotels h ON h.id=r.hotel_id WHERE r.status='available' AND h.status='active' AND h.deleted_at IS NULL GROUP BY h.name, h.city ORDER BY h.name");
-      await pg.end();
-      if(!q.rows.length){console.log('AVAIL none');return;}
+      // API public OTA (PG bị firewall từ server mkt) — cùng nguồn sold-out parity web/ZMP.
+      const raw=execFileSync('curl',['-sk','--max-time','30','https://sondervn.com/api/hotels?limit=50'],{maxBuffer:1<<22}).toString();
+      const js=JSON.parse(raw);
+      const rows=(js.data||[]).filter(h=>!h.isSoldOut).map(h=>({name:h.name,city:h.city,n:h.availableRoomCount}));
+      if(!rows.length){console.log('AVAIL none');return;}
       const today=new Date().toISOString().slice(0,10);
-      const lines=q.rows.map(r=>'• '+r.name+': còn '+r.n+' phòng trống hôm nay');
+      const lines=rows.map(r=>'• '+r.name+(r.n?': còn '+r.n+' phòng trống hôm nay':': hôm nay còn nhận khách'));
+      const q={rows};
       sendMsg('🏠 PHÒNG TRỐNG HÔM NAY ('+today+') — dán lên Zalo OA / Google Business:\n\n'+lines.join('\n')+'\n\n👉 Đặt trực tiếp tại sondervn.com — tự nhận phòng bằng mã PIN, không chờ lễ tân.');
       if(new Date().getDay()===1){
         const posts=q.rows.map(r=>'📍 '+r.name+(r.city?' ('+r.city+')':'')+'\n"Tuần này '+r.name+' vẫn mở đặt trực tiếp — tự nhận phòng bằng mã PIN 24/7, phòng thật ảnh thật đã kiểm định tận nơi. Đặt tại sondervn.com"').join('\n\n');
