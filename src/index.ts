@@ -201,8 +201,10 @@ if (!occupancyDeskMode) {
   app.use((_req, res) => res.status(404).send('Not found'));
 }
 
-app.listen(config.port, () => {
-  console.log(`Sonder Revenue Desk running at http://localhost:${config.port}`);
+const bindHost = process.env.BIND_HOST?.trim() || '127.0.0.1';
+
+app.listen(config.port, bindHost, () => {
+  console.log(`Sonder Revenue Desk running at http://${bindHost}:${config.port}`);
   console.log(`   Mode: ${occupancyDeskMode ? 'occupancy-desk' : 'legacy'} | TZ: ${config.tz}`);
 
   if (occupancyDeskMode) {
