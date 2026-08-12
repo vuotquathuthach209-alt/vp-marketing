@@ -8,6 +8,7 @@ import { config } from '../config';
 import { db } from '../db';
 import { deliverPrivacyErasureOutbox } from './sonder-erasure-bridge';
 import { deliverSalesOutbox, scrubExpiredSalesOutbox } from './sonder-sales-bridge';
+import { validateMetaConnections } from './meta-channel-oauth';
 
 const BACKUP_DIR = path.join(config.dataDir, 'backups');
 const MAX_LOCAL_BACKUPS = 14;
@@ -92,5 +93,14 @@ export function startOccupancyScheduler(): void {
       console.error('[occupancy] retention scrub failed:', error);
     }
   }, { timezone: config.tz });
-  console.log('[occupancy] scheduler enabled: outbox, privacy, local backup, retention');
+  cron.schedule('15 3 * * *', () => {
+    void validateMetaConnections()
+      .then((result) => {
+        if (result.checked || result.failed) {
+          console.log(`[occupancy] Meta credentials checked=${result.checked} failed=${result.failed}`);
+        }
+      })
+      .catch((error) => console.error('[occupancy] Meta credential validation failed:', error));
+  }, { timezone: config.tz });
+  console.log('[occupancy] scheduler enabled: outbox, privacy, local backup, retention, Meta validation');
 }

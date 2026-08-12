@@ -27,6 +27,7 @@ test('production accepts strong independently supplied secrets', () => {
     ADMIN_PASSWORD: 'a-strong-admin-password-for-runtime',
     JWT_SECRET: 'a-strong-jwt-signing-secret-with-more-than-32-characters',
     MKT_PRIVACY_SUBJECT_HASH_SECRET: 'a-stable-local-privacy-hash-secret-with-more-than-32-characters',
+    PUBLIC_URL: 'https://app.sondervn.com',
   }));
 });
 
@@ -36,6 +37,7 @@ test('production cannot re-enable frozen legacy schedulers during Phase 0', () =
     ADMIN_PASSWORD: 'a-strong-admin-password-for-runtime',
     JWT_SECRET: 'a-strong-jwt-signing-secret-with-more-than-32-characters',
     MKT_PRIVACY_SUBJECT_HASH_SECRET: 'a-stable-local-privacy-hash-secret-with-more-than-32-characters',
+    PUBLIC_URL: 'https://app.sondervn.com',
     OCCUPANCY_DESK_MODE: 'false',
   }), /OCCUPANCY_DESK_MODE/);
 });
@@ -46,6 +48,7 @@ test('production sales bridge is either disabled or configured as a complete HTT
     ADMIN_PASSWORD: 'a-strong-admin-password-for-runtime',
     JWT_SECRET: 'a-strong-jwt-signing-secret-with-more-than-32-characters',
     MKT_PRIVACY_SUBJECT_HASH_SECRET: 'a-stable-local-privacy-hash-secret-with-more-than-32-characters',
+    PUBLIC_URL: 'https://app.sondervn.com',
   };
   assert.throws(
     () => assertSecureRuntimeConfig({ ...base, SALES_BRIDGE_REQUIRED: 'true' }),
@@ -67,5 +70,51 @@ test('production sales bridge is either disabled or configured as a complete HTT
     ...base,
     PMS_INBOUND_URL: 'https://pms.example',
     MKT_API_SECRET: 'a-strong-marketing-secret-with-more-than-32-characters',
+  }));
+});
+
+test('production requires one canonical HTTPS public origin', () => {
+  const base = {
+    NODE_ENV: 'production',
+    ADMIN_PASSWORD: 'a-strong-admin-password-for-runtime',
+    JWT_SECRET: 'a-strong-jwt-signing-secret-with-more-than-32-characters',
+    MKT_PRIVACY_SUBJECT_HASH_SECRET: 'a-stable-local-privacy-hash-secret-with-more-than-32-characters',
+  };
+  assert.throws(() => assertSecureRuntimeConfig(base), /PUBLIC_URL/);
+  assert.throws(() => assertSecureRuntimeConfig({ ...base, PUBLIC_URL: 'http://app.sondervn.com' }), /PUBLIC_URL/);
+  assert.throws(() => assertSecureRuntimeConfig({ ...base, PUBLIC_URL: 'https://app.sondervn.com/path' }), /PUBLIC_URL/);
+  assert.doesNotThrow(() => assertSecureRuntimeConfig({ ...base, PUBLIC_URL: 'https://app.sondervn.com' }));
+});
+
+test('production Meta OAuth is either disabled or configured as one complete secure set', () => {
+  const base = {
+    NODE_ENV: 'production',
+    ADMIN_PASSWORD: 'a-strong-admin-password-for-runtime',
+    JWT_SECRET: 'a-strong-jwt-signing-secret-with-more-than-32-characters',
+    MKT_PRIVACY_SUBJECT_HASH_SECRET: 'a-stable-local-privacy-hash-secret-with-more-than-32-characters',
+    PUBLIC_URL: 'https://app.sondervn.com',
+  };
+  assert.throws(
+    () => assertSecureRuntimeConfig({ ...base, META_APP_ID: 'partial-meta-app' }),
+    /Meta OAuth requires/,
+  );
+  assert.throws(
+    () => assertSecureRuntimeConfig({
+      ...base,
+      META_APP_ID: 'meta-app',
+      META_APP_SECRET: 'meta-secret',
+      META_FACEBOOK_LOGIN_CONFIG_ID: 'meta-facebook-login-config',
+      META_WEBHOOK_VERIFY_TOKEN: 'short',
+      CHANNEL_TOKEN_ENCRYPTION_KEY: 'a-strong-channel-encryption-key-at-least-32-bytes',
+    }),
+    /Meta OAuth requires/,
+  );
+  assert.doesNotThrow(() => assertSecureRuntimeConfig({
+    ...base,
+    META_APP_ID: 'meta-app',
+    META_APP_SECRET: 'meta-secret',
+    META_FACEBOOK_LOGIN_CONFIG_ID: 'meta-facebook-login-config',
+    META_WEBHOOK_VERIFY_TOKEN: 'a-strong-meta-webhook-token-at-least-32-bytes',
+    CHANNEL_TOKEN_ENCRYPTION_KEY: 'a-strong-channel-encryption-key-at-least-32-bytes',
   }));
 });

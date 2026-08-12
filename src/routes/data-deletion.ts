@@ -4,7 +4,7 @@
  * Spec: https://developers.facebook.com/docs/development/create-an-app/app-dashboard/data-deletion-callback
  *
  * FB gửi POST với body form-urlencoded: signed_request=<base64url.base64url>
- * - Phần 1: HMAC-SHA256 của phần 2 với FB_APP_SECRET
+ * - Phần 1: HMAC-SHA256 của phần 2 với META_APP_SECRET
  * - Phần 2: JSON { algorithm, issued_at, user_id, ... }
  *
  * Trả về JSON: { url, confirmation_code }
@@ -51,7 +51,8 @@ CREATE TABLE IF NOT EXISTS data_deletion_requests (
   schema_version TEXT NOT NULL DEFAULT 'privacy-erasure.v1',
   reviewed_by INTEGER,
   review_reference TEXT,
-  reviewed_at INTEGER
+  reviewed_at INTEGER,
+  signed_request_digest TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_ddr_code ON data_deletion_requests(confirmation_code);
 CREATE INDEX IF NOT EXISTS idx_ddr_fb ON data_deletion_requests(fb_user_id);
@@ -70,9 +71,15 @@ for (const [name, ddl] of [
   ['reviewed_by', 'INTEGER'],
   ['review_reference', 'TEXT'],
   ['reviewed_at', 'INTEGER'],
+  ['signed_request_digest', 'TEXT'],
 ] as const) {
   if (!deletionColumns.has(name)) db.exec(`ALTER TABLE data_deletion_requests ADD COLUMN ${name} ${ddl}`);
 }
+db.exec(`
+CREATE UNIQUE INDEX IF NOT EXISTS idx_ddr_signed_request_digest
+  ON data_deletion_requests(signed_request_digest)
+  WHERE signed_request_digest IS NOT NULL;
+`);
 
 // ── Helpers ─────────────────────────────────────────────────────────
 function b64urlDecode(s: string): Buffer {
@@ -81,15 +88,27 @@ function b64urlDecode(s: string): Buffer {
   return Buffer.from(s, 'base64');
 }
 
-function parseSignedRequest(signed: string, secret: string): { user_id?: string } | null {
+function parseSignedRequest(
+  signed: string,
+  secret: string,
+  nowMs: number = Date.now(),
+): { user_id: string; issued_at: number; algorithm: 'HMAC-SHA256' } | null {
   try {
     const [sigB64, payloadB64] = signed.split('.');
     if (!sigB64 || !payloadB64) return null;
     const expected = crypto.createHmac('sha256', secret).update(payloadB64).digest();
     const provided = b64urlDecode(sigB64);
     if (expected.length !== provided.length || !crypto.timingSafeEqual(expected, provided)) return null;
-    const payload = JSON.parse(b64urlDecode(payloadB64).toString('utf8'));
-    return payload;
+    const payload = JSON.parse(b64urlDecode(payloadB64).toString('utf8')) as Record<string, unknown>;
+    if (String(payload.algorithm || '').toUpperCase() !== 'HMAC-SHA256') return null;
+    const issuedAt = Number(payload.issued_at);
+    const userId = typeof payload.user_id === 'string' ? payload.user_id.trim() : '';
+    if (!Number.isSafeInteger(issuedAt) || issuedAt <= 0 || !userId || userId.length > 512) return null;
+    const nowSeconds = Math.floor(nowMs / 1000);
+    // Meta signed requests are short-lived authorization artifacts. A small
+    // future skew is tolerated, while stale requests fail closed.
+    if (issuedAt > nowSeconds + 300 || issuedAt < nowSeconds - 86_400) return null;
+    return { user_id: userId, issued_at: issuedAt, algorithm: 'HMAC-SHA256' };
   } catch {
     return null;
   }
@@ -263,22 +282,38 @@ function resolveCanonicalPropertyIdsForFacebookSubject(fbUserId: string): number
 // ── FB callback endpoint ────────────────────────────────────────────
 router.post('/callback', (req, res) => {
   const signed = String((req.body && req.body.signed_request) || '');
-  const secret = config.fbAppSecret || process.env.FB_APP_SECRET || '';
+  // Security-sensitive callbacks use only immutable process configuration.
+  // META_APP_SECRET is canonical; FB_APP_SECRET remains a migration alias.
+  const secret = process.env.META_APP_SECRET || process.env.FB_APP_SECRET || '';
   if (!signed || !secret) {
-    return res.status(400).json({ error: 'missing signed_request or FB_APP_SECRET' });
+    return res.status(400).json({ error: 'missing signed_request or META_APP_SECRET' });
   }
   const payload = parseSignedRequest(signed, secret);
   if (!payload || !payload.user_id) {
     return res.status(400).json({ error: 'invalid signed_request' });
   }
 
+  const signedRequestDigest = crypto.createHash('sha256').update(signed, 'utf8').digest('hex');
+  const base = config.publicUrl;
+  const replay = db.prepare(`
+    SELECT confirmation_code FROM data_deletion_requests
+     WHERE signed_request_digest = ? LIMIT 1
+  `).get(signedRequestDigest) as { confirmation_code?: string } | undefined;
+  if (replay?.confirmation_code) {
+    return res.json({
+      url: `${base}/data-deletion/status?code=${replay.confirmation_code}`,
+      confirmation_code: replay.confirmation_code,
+    });
+  }
+
   const code = genCode();
   const now = Date.now();
   db.prepare(
     `INSERT INTO data_deletion_requests
-       (confirmation_code, fb_user_id, status, source, requested_at, downstream_status, schema_version)
-     VALUES (?, ?, 'pending', 'fb_callback', ?, 'not_started', 'privacy-erasure.v1')`
-  ).run(code, `hash:${subjectKeyHash('facebook', payload.user_id)}`, now);
+       (confirmation_code, fb_user_id, status, source, requested_at, downstream_status,
+        schema_version, signed_request_digest)
+     VALUES (?, ?, 'pending', 'fb_callback', ?, 'not_started', 'privacy-erasure.v1', ?)`
+  ).run(code, `hash:${subjectKeyHash('facebook', payload.user_id)}`, now, signedRequestDigest);
 
   // Local erasure and durable downstream enqueue are one SQLite transaction.
   // A mapped PMS property is never reported complete until PMS confirms it.
@@ -333,7 +368,6 @@ router.post('/callback', (req, res) => {
     ).run(code);
   }
 
-  const base = config.publicUrl || 'https://mkt.sondervn.com';
   res.json({
     url: `${base}/data-deletion/status?code=${code}`,
     confirmation_code: code,

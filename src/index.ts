@@ -8,6 +8,7 @@ import authRoutes from './routes/auth';
 import dataDeletionRouter from './routes/data-deletion';
 import occupancyRouter from './routes/occupancy';
 import channelConnectionsRouter from './routes/channel-connections';
+import { metaChannelsRouter, metaWebhookRouter } from './routes/meta-channels';
 import seoWebRouter from './routes/seo-web';
 import { isSalesBridgeConfigured } from './services/sonder-sales-bridge';
 import { startOccupancyScheduler } from './services/occupancy-scheduler';
@@ -32,7 +33,7 @@ app.use((_req, res, next) => {
 app.use(express.json({
   limit: '10mb',
   verify: (req: any, _res, buf) => {
-    if (buf && buf.length) req.rawBody = buf.toString('utf8');
+    if (buf && buf.length) req.rawBody = Buffer.from(buf);
   },
 }));
 app.use(express.urlencoded({ extended: true }));
@@ -95,11 +96,13 @@ app.use('/media', (req, res, next) => {
 // the existing public blog contract used by sondervn.com.
 app.use('/api/auth', authRoutes);
 app.use('/api/occupancy', occupancyRouter);
+app.use('/api/channels', metaChannelsRouter);
 app.use('/api/channels', channelConnectionsRouter);
 app.use('/api/seo-web', seoWebRouter);
 app.use('/api/data-deletion', dataDeletionRouter);
 app.use('/data-deletion', dataDeletionRouter);
 app.use('/blog', require('./routes/blog').default);
+app.use('/webhook/meta', metaWebhookRouter);
 
 if (!occupancyDeskMode) {
   // Explicit rollback path for the old back-office. Nothing in this block is

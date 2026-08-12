@@ -14,6 +14,7 @@ const TEST_META_SECRET = 'p0-test-meta-secret-at-least-32-characters';
 
 process.env.JWT_SECRET = TEST_JWT_SECRET;
 process.env.FB_APP_SECRET = TEST_META_SECRET;
+process.env.META_APP_SECRET = TEST_META_SECRET;
 process.env.MKT_API_SECRET = 'p0-marketing-test-secret-at-least-32-characters';
 process.env.MKT_PRIVACY_SUBJECT_HASH_SECRET = 'p0-local-privacy-hash-secret-at-least-32-chars';
 process.env.PMS_INBOUND_URL = 'https://pms.test.invalid';
@@ -683,6 +684,68 @@ test('signed Meta callback remains automatic', async () => {
     }
     db.prepare(`UPDATE mkt_hotels SET ota_hotel_id = ? WHERE id = 1`)
       .run(originalMapping?.ota_hotel_id ?? null);
+  }
+});
+
+test('signed Meta callback rejects wrong algorithms and stale requests', async () => {
+  for (const payloadBody of [
+    { algorithm: 'HMAC-SHA1', issued_at: Math.floor(Date.now() / 1000), user_id: 'meta-invalid-algorithm' },
+    { algorithm: 'HMAC-SHA256', issued_at: Math.floor(Date.now() / 1000) - 86_401, user_id: 'meta-stale-request' },
+  ]) {
+    const payload = Buffer.from(JSON.stringify(payloadBody)).toString('base64url');
+    const signature = crypto.createHmac('sha256', TEST_META_SECRET).update(payload).digest('base64url');
+    const response = await fetch(`${baseUrl}/data-deletion/callback`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ signed_request: `${signature}.${payload}` }),
+    });
+    assert.equal(response.status, 400);
+  }
+});
+
+test('signed Meta callback replay returns the original confirmation without repeating erasure', async () => {
+  const senderId = `p0-meta-replay-${crypto.randomUUID()}`;
+  const originalMapping = db.prepare(`SELECT ota_hotel_id FROM mkt_hotels WHERE id = 1`).get() as any;
+  db.prepare(`UPDATE mkt_hotels SET ota_hotel_id = NULL WHERE id = 1`).run();
+  db.prepare(
+    `INSERT INTO customer_contacts (sender_id, phone, page_id, hotel_id, created_at)
+     VALUES (?, '0900000000', 0, 1, ?)`,
+  ).run(senderId, Date.now());
+
+  const payload = Buffer.from(JSON.stringify({
+    algorithm: 'HMAC-SHA256',
+    issued_at: Math.floor(Date.now() / 1000),
+    user_id: senderId,
+  })).toString('base64url');
+  const signature = crypto.createHmac('sha256', TEST_META_SECRET).update(payload).digest('base64url');
+  const signedRequest = `${signature}.${payload}`;
+  const digest = crypto.createHash('sha256').update(signedRequest).digest('hex');
+  let confirmationCode = '';
+
+  try {
+    const submit = () => fetch(`${baseUrl}/data-deletion/callback`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ signed_request: signedRequest }),
+    });
+    const first = await submit();
+    const firstBody = await first.json() as any;
+    confirmationCode = firstBody.confirmation_code;
+    const second = await submit();
+    const secondBody = await second.json() as any;
+
+    assert.equal(first.status, 200);
+    assert.equal(second.status, 200);
+    assert.equal(secondBody.confirmation_code, confirmationCode);
+    assert.equal(secondBody.url, firstBody.url);
+    assert.equal(
+      (db.prepare(`SELECT COUNT(*) AS n FROM data_deletion_requests WHERE signed_request_digest = ?`).get(digest) as any).n,
+      1,
+    );
+  } finally {
+    db.prepare(`DELETE FROM customer_contacts WHERE sender_id = ?`).run(senderId);
+    if (confirmationCode) db.prepare(`DELETE FROM data_deletion_requests WHERE confirmation_code = ?`).run(confirmationCode);
+    db.prepare(`UPDATE mkt_hotels SET ota_hotel_id = ? WHERE id = 1`).run(originalMapping?.ota_hotel_id ?? null);
   }
 });
 

@@ -12,9 +12,10 @@ const TEST_JWT_SECRET = 'channel-test-jwt-secret-at-least-32-characters';
 const testDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vp-mkt-channels-'));
 const providerEnvKeys = [
   'META_APP_ID', 'META_APP_SECRET', 'FB_APP_ID', 'FB_APP_SECRET',
+  'META_FACEBOOK_LOGIN_CONFIG_ID', 'META_INSTAGRAM_LOGIN_CONFIG_ID',
   'ZALO_APP_ID', 'ZALO_APP_SECRET', 'TIKTOK_CLIENT_KEY', 'TIKTOK_CLIENT_SECRET',
   'WHATSAPP_EMBEDDED_SIGNUP_CONFIG_ID', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET',
-  'CHANNEL_TOKEN_ENCRYPTION_KEY',
+  'CHANNEL_TOKEN_ENCRYPTION_KEY', 'META_WEBHOOK_VERIFY_TOKEN',
 ];
 
 process.env.NODE_ENV = 'test';
@@ -33,6 +34,9 @@ const configuredMetaEnv: NodeJS.ProcessEnv = {
   ...process.env,
   FB_APP_ID: 'official-test-app-id',
   FB_APP_SECRET: 'official-test-app-secret',
+  META_FACEBOOK_LOGIN_CONFIG_ID: 'official-facebook-login-configuration-id',
+  META_INSTAGRAM_LOGIN_CONFIG_ID: 'official-instagram-login-configuration-id',
+  META_WEBHOOK_VERIFY_TOKEN: 'official-test-webhook-verify-token-at-least-32-bytes',
   CHANNEL_TOKEN_ENCRYPTION_KEY: 'channel-test-encryption-key-at-least-32-bytes',
 };
 
@@ -230,7 +234,10 @@ test('provider readiness is restricted to superadmin and contains no secret valu
   const body = await adminResponse.json() as any;
   assert.equal(adminResponse.status, 200);
   assert.equal(body.items.length, service.OFFICIAL_CHANNEL_PROVIDERS.length);
-  assert.equal(body.items.every((item: any) => item.oauth_implemented === false), true);
+  assert.equal(body.items.find((item: any) => item.provider === 'facebook').oauth_implemented, true);
+  assert.equal(body.items.find((item: any) => item.provider === 'instagram').oauth_implemented, true);
+  assert.equal(body.items.filter((item: any) => !['facebook', 'instagram'].includes(item.provider))
+    .every((item: any) => item.oauth_implemented === false), true);
   assert.equal(JSON.stringify(body).includes('official-test-app-secret'), false);
 
   const tenantTwo = await fetch(`${baseUrl}/channels/connections?hotel_id=${secondHotelId}`, {
@@ -258,6 +265,8 @@ test('connect-init never creates a fake connection before official OAuth exists'
 
   process.env.FB_APP_ID = configuredMetaEnv.FB_APP_ID;
   process.env.FB_APP_SECRET = configuredMetaEnv.FB_APP_SECRET;
+  process.env.META_FACEBOOK_LOGIN_CONFIG_ID = configuredMetaEnv.META_FACEBOOK_LOGIN_CONFIG_ID;
+  process.env.META_WEBHOOK_VERIFY_TOKEN = configuredMetaEnv.META_WEBHOOK_VERIFY_TOKEN;
   process.env.CHANNEL_TOKEN_ENCRYPTION_KEY = configuredMetaEnv.CHANNEL_TOKEN_ENCRYPTION_KEY;
   try {
     const configured = await fetch(`${baseUrl}/channels/connections/facebook/connect-init`, {
@@ -272,6 +281,8 @@ test('connect-init never creates a fake connection before official OAuth exists'
   } finally {
     delete process.env.FB_APP_ID;
     delete process.env.FB_APP_SECRET;
+    delete process.env.META_FACEBOOK_LOGIN_CONFIG_ID;
+    delete process.env.META_WEBHOOK_VERIFY_TOKEN;
     delete process.env.CHANNEL_TOKEN_ENCRYPTION_KEY;
   }
 

@@ -53,18 +53,33 @@ const META_APP_SECRET: ProviderRequirement = {
   envKeys: ['META_APP_SECRET', 'FB_APP_SECRET'],
 };
 
+const META_WEBHOOK_VERIFY_TOKEN: ProviderRequirement = {
+  label: 'webhook_verify_token',
+  envKeys: ['META_WEBHOOK_VERIFY_TOKEN'],
+};
+
+const META_FACEBOOK_LOGIN_CONFIG_ID: ProviderRequirement = {
+  label: 'facebook_login_configuration_id',
+  envKeys: ['META_FACEBOOK_LOGIN_CONFIG_ID'],
+};
+
+const META_INSTAGRAM_LOGIN_CONFIG_ID: ProviderRequirement = {
+  label: 'instagram_login_configuration_id',
+  envKeys: ['META_INSTAGRAM_LOGIN_CONFIG_ID'],
+};
+
 const PROVIDER_DEFINITIONS: Record<OfficialChannelProvider, ProviderDefinition> = {
   facebook: {
     displayName: 'Facebook',
     authMode: 'oauth',
     approvalRequired: true,
-    requirements: [META_APP_ID, META_APP_SECRET, ENCRYPTION_REQUIREMENT],
+    requirements: [META_APP_ID, META_APP_SECRET, META_FACEBOOK_LOGIN_CONFIG_ID, META_WEBHOOK_VERIFY_TOKEN, ENCRYPTION_REQUIREMENT],
   },
   instagram: {
     displayName: 'Instagram',
     authMode: 'oauth',
     approvalRequired: true,
-    requirements: [META_APP_ID, META_APP_SECRET, ENCRYPTION_REQUIREMENT],
+    requirements: [META_APP_ID, META_APP_SECRET, META_INSTAGRAM_LOGIN_CONFIG_ID, META_WEBHOOK_VERIFY_TOKEN, ENCRYPTION_REQUIREMENT],
   },
   zalo: {
     displayName: 'Zalo OA',
@@ -165,7 +180,7 @@ export interface ProviderReadiness {
   auth_mode: 'oauth';
   configured: boolean;
   approval_required: boolean;
-  oauth_implemented: false;
+  oauth_implemented: boolean;
   missing: string[];
 }
 
@@ -181,6 +196,7 @@ export interface PublicChannelAccount {
   metadata: JsonObject;
   credential_state: 'none' | 'stored_encrypted';
   credential_expires_at: number | null;
+  provider_verified_at: number;
   connected_at: number | null;
   last_sync_at: number | null;
   last_error_code: string | null;
@@ -192,6 +208,8 @@ export interface ChannelInventoryItem {
   display_name: string;
   status: ChannelConnectionStatus | 'not_connected' | 'not_configured';
   configured: boolean;
+  oauth_implemented: boolean;
+  connect_available: boolean;
   accounts: PublicChannelAccount[];
 }
 
@@ -207,6 +225,7 @@ interface StoredConnectionRow {
   has_access_credential: number;
   has_refresh_credential: number;
   credential_expires_at: number | null;
+  provider_verified_at: number;
   connected_at: number | null;
   last_sync_at: number | null;
   last_error_code: string | null;
@@ -233,6 +252,9 @@ function hasStrongEncryptionKey(env: NodeJS.ProcessEnv): boolean {
 
 function requirementPresent(requirement: ProviderRequirement, env: NodeJS.ProcessEnv): boolean {
   if (requirement.label === 'credential_encryption_key') return hasStrongEncryptionKey(env);
+  if (requirement.label === 'webhook_verify_token') {
+    return requirement.envKeys.some((key) => Buffer.byteLength(String(env[key] || ''), 'utf8') >= 32);
+  }
   return requirement.envKeys.some((key) => nonEmpty(env[key]));
 }
 
@@ -250,7 +272,7 @@ export function getProviderReadiness(
     auth_mode: definition.authMode,
     configured: missing.length === 0,
     approval_required: definition.approvalRequired,
-    oauth_implemented: false,
+    oauth_implemented: provider === 'facebook' || provider === 'instagram',
     missing,
   };
 }
@@ -299,6 +321,7 @@ function publicAccount(row: StoredConnectionRow, now = Date.now()): PublicChanne
       ? 'stored_encrypted'
       : 'none',
     credential_expires_at: row.credential_expires_at,
+    provider_verified_at: row.provider_verified_at,
     connected_at: row.connected_at,
     last_sync_at: row.last_sync_at,
     last_error_code: row.last_error_code,
@@ -329,7 +352,7 @@ function tenantRows(hotelId: number): StoredConnectionRow[] {
       scopes_json, property_mapping_json, metadata_json,
       CASE WHEN access_token_ciphertext IS NULL THEN 0 ELSE 1 END AS has_access_credential,
       CASE WHEN refresh_token_ciphertext IS NULL THEN 0 ELSE 1 END AS has_refresh_credential,
-      credential_expires_at, connected_at, last_sync_at, last_error_code, updated_at
+      credential_expires_at, provider_verified_at, connected_at, last_sync_at, last_error_code, updated_at
     FROM channel_connections
     WHERE hotel_id = ?
     ORDER BY provider ASC, external_account_name COLLATE NOCASE ASC, id ASC
@@ -355,6 +378,8 @@ export function getChannelInventory(
       display_name: readiness.display_name,
       status: aggregateStatus(accounts, readiness.configured),
       configured: readiness.configured,
+      oauth_implemented: readiness.oauth_implemented,
+      connect_available: readiness.configured && readiness.oauth_implemented,
       accounts,
     };
   });

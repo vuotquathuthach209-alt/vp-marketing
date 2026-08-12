@@ -53,6 +53,7 @@ test('the focused client calls only authentication, revenue, channel and SEO-hea
       '/auth/logout',
       '/auth/me',
       '/channels/connections',
+      '/channels/meta-selection',
       '/occupancy/outbox/deliver',
       '/occupancy/outbox/status',
       '/seo-web/status',
@@ -98,6 +99,59 @@ test('tenant data is cleared before a new session or logout can expose the shell
   assert.match(appJs, /state\.user = null;\s*resetDashboardData\(\);\s*showLogin\(\)/);
   assert.match(appJs, /state\.channels = \[\]/);
   assert.match(appJs, /state\.seo = null/);
+  assert.match(appJs, /state\.sessionGeneration \+= 1/);
+  assert.match(appJs, /generation !== state\.sessionGeneration/);
+});
+
+test('Meta connect UI only follows a server-issued official OAuth session', () => {
+  assert.match(appJs, /item\.connect_available === true/);
+  assert.match(appJs, /readiness\.oauth_implemented === true/);
+  assert.match(appJs, /approvedMetaAuthorizationUrl\(provider, result\.authorization_url\)/);
+  assert.match(appJs, /validOauthStateExpiry\(result\.state_expires_at\)/);
+  assert.match(appJs, /window\.location\.assign\(authorizationUrl\)/);
+  assert.match(appJs, /'www\.facebook\.com'/);
+  assert.match(appJs, /'www\.instagram\.com'/);
+  assert.match(appJs, /dialog\\\/oauth/);
+  assert.match(appJs, /oauth\\\/authorize/);
+  assert.match(appJs, /!url\.username && !url\.password/);
+  assert.equal(appJs.includes('access_token='), false);
+  assert.equal(appJs.includes('client_secret'), false);
+});
+
+test('OAuth callback feedback is bounded and removes callback state from the address bar', () => {
+  assert.match(appJs, /\['connected', 'success', 'selection', 'denied', 'error'\]\.includes\(outcome\)/);
+  assert.match(appJs, /META_CHANNELS\.has\(provider\)/);
+  assert.match(appJs, /window\.history\.replaceState/);
+  assert.match(appJs, /consumeOauthReturn\(\);\s*checkAuth\(\)/);
+  assert.equal(appJs.includes('params.get(\'error_description\')'), false);
+});
+
+test('multiple Meta assets require an explicit selection without exposing credentials', () => {
+  assert.match(appJs, /api\('\/channels\/meta-selection'\)/);
+  assert.match(appJs, /external_account_id: id/);
+  assert.match(appJs, /không tự gắn tất cả Page\/Instagram/);
+  assert.match(appJs, /window\.confirm\(`Kết nối/);
+});
+
+test('channel cards require provider proof before claiming a connection', () => {
+  assert.match(appJs, /function hasOfficialConnectionProof\(account\)/);
+  assert.match(appJs, /account\?\.credential_state === 'stored_encrypted'/);
+  assert.match(appJs, /account\?\.provider_verified_at/);
+  assert.match(appJs, /item\.status === 'connected' && allAccountsProven[\s\S]*'connected'/);
+  assert.match(appJs, /accountLine\.textContent = `\$\{accountName\} · \$\{status\}`/);
+});
+
+test('disconnect is confirmed and restricted to a same-origin API route', () => {
+  assert.match(appJs, /window\.confirm\(`/);
+  assert.match(appJs, /url\.origin !== window\.location\.origin/);
+  assert.match(appJs, /url\.pathname\.startsWith\('\/api\/channels\/connections\/'\)/);
+  assert.match(appJs, /method: 'DELETE'/);
+});
+
+test('API reads bypass browser cache and channel loading is announced accessibly', () => {
+  assert.match(appJs, /cache: 'no-store'/);
+  assert.match(html, /id="channel-feedback"[^>]*role="status"[^>]*aria-live="polite"/);
+  assert.match(appJs, /grid\.setAttribute\('aria-busy', 'true'\)/);
 });
 
 test('tenant status APIs are explicitly non-cacheable', () => {

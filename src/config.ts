@@ -36,7 +36,10 @@ export const config = {
   get fbAppSecret() { return cfg('fb_app_secret', 'FB_APP_SECRET'); },
 
   // Public base URL (for callback URLs, email links, FB data-deletion status page)
-  get publicUrl() { return cfg('public_url', 'PUBLIC_URL', 'https://mkt.sondervn.com'); },
+  // Security boundary for OAuth/webhook/deletion callbacks. This origin must
+  // be immutable for the process lifetime and may not be overridden by a
+  // tenant/global DB setting.
+  get publicUrl() { return (process.env.PUBLIC_URL || 'https://app.sondervn.com').replace(/\/+$/, ''); },
 
   // VNPay
   get vnpTmnCode() { return cfg('vnp_tmn_code', 'VNP_TMN_CODE'); },
@@ -97,12 +100,21 @@ export function assertSecureRuntimeConfig(env: NodeJS.ProcessEnv = process.env):
   }
 
   const pmsInboundUrl = (env.PMS_INBOUND_URL || '').trim();
+  const publicUrl = (env.PUBLIC_URL || '').trim();
   const marketingSecret = (env.MKT_API_SECRET || '').trim();
   const localPrivacyHashSecret = env.MKT_PRIVACY_SUBJECT_HASH_SECRET || '';
   const salesBridgeRequired = String(env.SALES_BRIDGE_REQUIRED || '').toLowerCase() === 'true';
   const occupancyDeskMode = !/^(0|false|no)$/i.test(env.OCCUPANCY_DESK_MODE || 'true');
   if (!occupancyDeskMode) {
     errors.push('OCCUPANCY_DESK_MODE must remain enabled in the Phase 0 production runtime');
+  }
+  try {
+    const parsedPublicUrl = new URL(publicUrl);
+    if (parsedPublicUrl.protocol !== 'https:' || parsedPublicUrl.origin !== publicUrl.replace(/\/+$/, '')) {
+      errors.push('PUBLIC_URL must be an HTTPS origin without a path');
+    }
+  } catch {
+    errors.push('PUBLIC_URL must be configured as the canonical HTTPS origin');
   }
   if (salesBridgeRequired && (!pmsInboundUrl || !marketingSecret)) {
     errors.push('Sales bridge is required but PMS_INBOUND_URL/MKT_API_SECRET are missing');
@@ -127,6 +139,33 @@ export function assertSecureRuntimeConfig(env: NodeJS.ProcessEnv = process.env):
     } catch {
       errors.push('PMS_INBOUND_URL must be a valid HTTPS URL');
     }
+  }
+
+  const metaAppId = (env.META_APP_ID || env.FB_APP_ID || '').trim();
+  const metaAppSecret = (env.META_APP_SECRET || env.FB_APP_SECRET || '').trim();
+  const metaWebhookVerifyToken = (env.META_WEBHOOK_VERIFY_TOKEN || '').trim();
+  const metaFacebookLoginConfigId = (env.META_FACEBOOK_LOGIN_CONFIG_ID || '').trim();
+  const metaInstagramLoginConfigId = (env.META_INSTAGRAM_LOGIN_CONFIG_ID || '').trim();
+  const channelEncryptionKey = (env.CHANNEL_TOKEN_ENCRYPTION_KEY || '').trim();
+  if (metaAppId || metaAppSecret || metaWebhookVerifyToken
+      || metaFacebookLoginConfigId || metaInstagramLoginConfigId) {
+    if (!metaAppId || !metaAppSecret
+        || (!metaFacebookLoginConfigId && !metaInstagramLoginConfigId)
+        || Buffer.byteLength(metaWebhookVerifyToken, 'utf8') < 32
+        || Buffer.byteLength(channelEncryptionKey, 'utf8') < 32) {
+      errors.push('Meta OAuth requires app id, app secret, at least one provider-specific Login for Business configuration id, a 32-byte webhook verify token, and a 32-byte channel encryption key');
+    }
+  }
+
+  try {
+    const hotelAuthUrl = new URL(env.HOTEL_AUTH_URL || 'https://sondervn.com/api/hotel/auth/login');
+    if (hotelAuthUrl.protocol !== 'https:' || hotelAuthUrl.hostname !== 'sondervn.com'
+        || hotelAuthUrl.pathname !== '/api/hotel/auth/login'
+        || hotelAuthUrl.username || hotelAuthUrl.password || hotelAuthUrl.search || hotelAuthUrl.hash) {
+      errors.push('HOTEL_AUTH_URL must be the canonical Sonder HTTPS hotel login endpoint');
+    }
+  } catch {
+    errors.push('HOTEL_AUTH_URL must be the canonical Sonder HTTPS hotel login endpoint');
   }
 
   if (errors.length > 0) {

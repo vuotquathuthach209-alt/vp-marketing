@@ -43,7 +43,7 @@
     <h2>5. Lưu trữ và bảo vệ</h2>
     <ul>
       <li>Payload lead được xóa khỏi hàng đợi sau khi PMS xác nhận nhận thành công; dữ liệu lỗi có thời hạn lưu tối đa theo cấu hình vận hành, mặc định không quá 30 ngày.</li>
-      <li>Thông tin xác thực OAuth tương lai phải được mã hóa và không xuất hiện trong API/log.</li>
+      <li>Thông tin xác thực OAuth của các kết nối đã kích hoạt được mã hóa khi lưu trữ, chỉ dùng để vận hành tài sản doanh nghiệp đã chọn và không xuất hiện trong API/log.</li>
       <li>Nội dung Google API, nếu tính năng được kích hoạt, không được cache quá giới hạn chính sách Google (tối đa 30 ngày).</li>
       <li>Truy cập được giới hạn theo tenant/vai trò; truyền dữ liệu production phải qua HTTPS.</li>
     </ul>

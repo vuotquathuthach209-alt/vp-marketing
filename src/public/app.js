@@ -4,6 +4,9 @@ const state = {
   channels: [],
   seo: null,
   activeTab: 'attention',
+  sessionGeneration: 0,
+  channelBusy: new Set(),
+  oauthReturn: null,
 };
 
 // A historical success proves the integration worked once, not that the PMS
@@ -14,10 +17,16 @@ const BRIDGE_RECENT_SUCCESS_MS = 24 * 60 * 60 * 1000;
 async function api(path, options = {}) {
   const response = await fetch(`/api${path}`, {
     credentials: 'include',
+    cache: 'no-store',
     headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
     ...options,
   });
   const body = await response.json().catch(() => ({}));
+  if (response.status === 401) {
+    state.user = null;
+    resetDashboardData();
+    showLogin();
+  }
   if (!response.ok) throw new Error(body.error || body.message || `Yêu cầu thất bại (${response.status})`);
   return body;
 }
@@ -43,9 +52,11 @@ function showLogin() {
 }
 
 function resetDashboardData() {
+  state.sessionGeneration += 1;
   state.status = null;
   state.channels = [];
   state.seo = null;
+  state.channelBusy.clear();
   for (const id of ['count-queued', 'count-processing', 'count-failed', 'count-sent', 'result-delivered']) {
     document.getElementById(id).textContent = '—';
   }
@@ -55,6 +66,9 @@ function resetDashboardData() {
       textContent: 'Đang kiểm tra khả năng kết nối các kênh…',
     }),
   );
+  const channelFeedback = document.getElementById('channel-feedback');
+  channelFeedback.textContent = '';
+  channelFeedback.className = 'notice info hidden';
   document.getElementById('seo-summary').textContent = '';
   document.getElementById('seo-targets').replaceChildren();
   const seoOverall = document.getElementById('seo-overall');
@@ -88,13 +102,20 @@ function showApp() {
 async function checkAuth() {
   try {
     const result = await api('/auth/me');
-    if (!result.authenticated) return showLogin();
+    if (!result.authenticated) {
+      state.user = null;
+      resetDashboardData();
+      return showLogin();
+    }
     state.user = {
       role: result.role || (result.admin ? 'superadmin' : 'owner'),
       email: result.email || '',
+      hotelId: Number(result.hotelId) || null,
     };
     showApp();
   } catch {
+    state.user = null;
+    resetDashboardData();
     showLogin();
   }
 }
@@ -194,7 +215,7 @@ const CHANNEL_STATUS_LABELS = {
 };
 
 const CHANNEL_DESCRIPTIONS = {
-  facebook: 'Messenger và bình luận từ Facebook Page',
+  facebook: 'Tin nhắn Messenger từ Facebook Page',
   instagram: 'Tin nhắn của tài khoản Instagram Professional',
   zalo: 'Hội thoại từ Zalo Official Account',
   tiktok: 'Lead và hội thoại Business được nền tảng cấp quyền',
@@ -202,6 +223,228 @@ const CHANNEL_DESCRIPTIONS = {
   google_business: 'Review, hồ sơ và nguồn liên hệ Google Business',
   youtube: 'Bình luận từ kênh YouTube của doanh nghiệp',
 };
+
+const META_CHANNELS = new Set(['facebook', 'instagram']);
+
+function hasOfficialConnectionProof(account) {
+  const verifiedAt = Number(account?.provider_verified_at ?? account?.verified_at);
+  const connectedAt = Number(account?.connected_at);
+  return account?.status === 'connected'
+    && account?.credential_state === 'stored_encrypted'
+    && Number.isFinite(verifiedAt)
+    && verifiedAt > 0
+    && Number.isFinite(connectedAt)
+    && connectedAt > 0;
+}
+
+function isConnectionReady(item) {
+  if (!item || item.configured !== true) return false;
+  if (item.connect_available === true) return true;
+  const readiness = item.readiness && typeof item.readiness === 'object' ? item.readiness : item;
+  return readiness.configured !== false && readiness.oauth_implemented === true;
+}
+
+function canManageChannels() {
+  return state.user?.role === 'owner' || state.user?.role === 'superadmin';
+}
+
+function approvedMetaAuthorizationUrl(provider, rawUrl) {
+  if (!META_CHANNELS.has(provider) || typeof rawUrl !== 'string') return null;
+  try {
+    const url = new URL(rawUrl);
+    const hostname = url.hostname.toLowerCase();
+    const facebookOauth = new Set(['facebook.com', 'www.facebook.com']).has(hostname)
+      && /^\/(?:v\d+\.\d+\/)?dialog\/oauth\/?$/u.test(url.pathname);
+    const instagramOauth = new Set(['instagram.com', 'www.instagram.com']).has(hostname)
+      && /^\/oauth\/authorize\/?$/u.test(url.pathname);
+    // Instagram Professional may use either Instagram Login or the official
+    // Facebook Login flow for a Page-linked account. Facebook itself may only
+    // use Facebook's OAuth dialog.
+    const officialTarget = provider === 'facebook' ? facebookOauth : facebookOauth || instagramOauth;
+    const safeAuthority = !url.username && !url.password && (!url.port || url.port === '443');
+    return url.protocol === 'https:' && officialTarget && safeAuthority ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+function validOauthStateExpiry(value) {
+  const numeric = Number(value);
+  let expiresAt = Number.isFinite(numeric) && numeric > 0
+    ? numeric
+    : Date.parse(String(value || ''));
+  if (Number.isFinite(expiresAt) && expiresAt > 0 && expiresAt < 1_000_000_000_000) expiresAt *= 1000;
+  return Number.isFinite(expiresAt) && expiresAt > Date.now();
+}
+
+function setChannelFeedback(message, error = false) {
+  const feedback = document.getElementById('channel-feedback');
+  feedback.textContent = message;
+  feedback.className = `notice ${error ? 'error' : 'info'}`;
+  feedback.setAttribute('role', error ? 'alert' : 'status');
+}
+
+function consumeOauthReturn() {
+  const params = new URLSearchParams(window.location.search);
+  const outcome = params.get('channel_oauth');
+  const provider = params.get('provider');
+  const valid = ['connected', 'success', 'selection', 'denied', 'error'].includes(outcome) && META_CHANNELS.has(provider);
+  const hasOauthData = params.has('channel_oauth')
+    || (META_CHANNELS.has(provider) && ['code', 'state', 'error', 'error_description'].some((key) => params.has(key)));
+  if (hasOauthData) {
+    for (const key of ['channel_oauth', 'provider', 'code', 'state', 'error', 'error_description']) params.delete(key);
+    const query = params.toString();
+    window.history.replaceState(null, '', `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`);
+  }
+  state.oauthReturn = valid ? { outcome, provider } : null;
+}
+
+function showOauthReturnFeedback() {
+  if (!state.oauthReturn) return;
+  const { outcome, provider } = state.oauthReturn;
+  state.oauthReturn = null;
+  const label = provider === 'facebook' ? 'Facebook' : 'Instagram';
+  const messages = {
+    connected: `Đã hoàn tất xác thực ${label}. Đang kiểm tra tài khoản doanh nghiệp đã chọn…`,
+    success: `Đã hoàn tất xác thực ${label}. Đang kiểm tra tài khoản doanh nghiệp đã chọn…`,
+    selection: `${label} đã xác thực. Hãy chọn đúng tài khoản doanh nghiệp cho cơ sở này.`,
+    error: `Không thể hoàn tất xác thực ${label}. Vui lòng thử lại hoặc kiểm tra quyền quản trị tài khoản.`,
+    denied: `Anh đã hủy hoặc từ chối cấp quyền ${label}; Sonder chưa lưu kết nối mới.`,
+  };
+  setChannelFeedback(messages[outcome], outcome === 'error');
+  return outcome;
+}
+
+async function loadMetaAssetSelection() {
+  const generation = state.sessionGeneration;
+  try {
+    const result = await api('/channels/meta-selection');
+    if (generation !== state.sessionGeneration) return;
+    const candidates = Array.isArray(result.candidates) ? result.candidates : [];
+    const feedback = document.getElementById('channel-feedback');
+    feedback.replaceChildren();
+    feedback.className = 'notice info';
+    const heading = document.createElement('strong');
+    heading.textContent = 'Chọn tài khoản doanh nghiệp đúng của cơ sở';
+    const explanation = document.createElement('p');
+    explanation.textContent = 'Sonder chỉ kết nối tài khoản anh chọn, không tự gắn tất cả Page/Instagram đang quản lý.';
+    const choices = document.createElement('div');
+    choices.className = 'topbar-actions';
+    for (const candidate of candidates) {
+      const id = typeof candidate?.id === 'string' ? candidate.id : '';
+      if (!/^\d{1,40}$/u.test(id)) continue;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'secondary-button';
+      button.textContent = String(candidate.name || `Tài khoản ${id}`).slice(0, 160);
+      button.addEventListener('click', async () => {
+        if (!window.confirm(`Kết nối “${button.textContent}” với cơ sở này?`)) return;
+        for (const item of choices.querySelectorAll('button')) item.disabled = true;
+        try {
+          await api('/channels/meta-selection', {
+            method: 'POST',
+            body: JSON.stringify({ external_account_id: id }),
+          });
+          if (generation !== state.sessionGeneration) return;
+          setChannelFeedback(`Đã kết nối ${button.textContent}.`);
+          await loadChannels();
+        } catch (error) {
+          if (generation !== state.sessionGeneration) return;
+          setChannelFeedback(error.message || 'Không thể lưu tài khoản đã chọn.', true);
+        }
+      });
+      choices.append(button);
+    }
+    if (!choices.childElementCount) throw new Error('Meta không trả về tài khoản doanh nghiệp hợp lệ.');
+    feedback.append(heading, explanation, choices);
+  } catch (error) {
+    if (generation === state.sessionGeneration) {
+      setChannelFeedback(error.message || 'Phiên chọn tài khoản đã hết hạn.', true);
+    }
+  }
+}
+
+function channelActionHint(item) {
+  if (!canManageChannels()) return 'Chỉ chủ sở hữu hoặc quản trị viên có thể kết nối kênh.';
+  if (item.configured !== true) return 'Ứng dụng Meta chưa được cấu hình trên máy chủ.';
+  if (!isConnectionReady(item)) return 'OAuth chính thức chưa sẵn sàng hoặc chưa được nền tảng phê duyệt.';
+  return 'Sonder sẽ chuyển sang trang đăng nhập chính thức; không yêu cầu mật khẩu hoặc token.';
+}
+
+function safeDisconnectApiPath(item, account) {
+  const supplied = account?.disconnect_url || item?.disconnect_url;
+  if (typeof supplied === 'string' && supplied.trim()) {
+    try {
+      const url = new URL(supplied, window.location.origin);
+      if (url.origin !== window.location.origin || !url.pathname.startsWith('/api/channels/connections/')) {
+        return null;
+      }
+      return `${url.pathname.slice(4)}${url.search}`;
+    } catch {
+      return null;
+    }
+  }
+  const connectionId = Number(account?.connection_id);
+  if (!Number.isSafeInteger(connectionId) || connectionId <= 0) return null;
+  return `/channels/connections/${encodeURIComponent(item.provider)}/${connectionId}`;
+}
+
+async function connectChannel(provider) {
+  const item = state.channels.find((candidate) => candidate.provider === provider);
+  if (!META_CHANNELS.has(provider) || !item || !canManageChannels() || !isConnectionReady(item)) return;
+  const generation = state.sessionGeneration;
+  state.channelBusy.add(provider);
+  renderChannels({ items: state.channels });
+  setChannelFeedback(`Đang chuẩn bị trang đăng nhập chính thức của ${item.display_name || provider}…`);
+  try {
+    const result = await api(`/channels/connections/${encodeURIComponent(provider)}/connect-init`, {
+      method: 'POST',
+      body: '{}',
+    });
+    if (generation !== state.sessionGeneration) return;
+    const authorizationUrl = approvedMetaAuthorizationUrl(provider, result.authorization_url);
+    if (!authorizationUrl || !validOauthStateExpiry(result.state_expires_at)) {
+      throw new Error('Máy chủ chưa trả về một phiên OAuth Meta hợp lệ.');
+    }
+    window.location.assign(authorizationUrl);
+  } catch (error) {
+    if (generation !== state.sessionGeneration) return;
+    state.channelBusy.delete(provider);
+    renderChannels({ items: state.channels });
+    setChannelFeedback(error.message || 'Không thể bắt đầu kết nối Meta.', true);
+  }
+}
+
+async function disconnectChannel(item, account) {
+  if (!canManageChannels() || state.channelBusy.has(item.provider)) return;
+  const path = safeDisconnectApiPath(item, account);
+  if (!path) {
+    setChannelFeedback('Không xác định được kết nối cần ngắt.', true);
+    return;
+  }
+  const accountName = account.external_account?.name || account.external_account?.id || item.display_name;
+  if (!window.confirm(`Ngắt kết nối “${accountName}” khỏi Sonder? Sonder sẽ ngừng đồng bộ kênh này.`)) return;
+
+  const generation = state.sessionGeneration;
+  state.channelBusy.add(item.provider);
+  renderChannels({ items: state.channels });
+  setChannelFeedback(`Đang ngắt kết nối ${accountName}…`);
+  try {
+    await api(path, { method: 'DELETE', body: '{}' });
+    if (generation !== state.sessionGeneration) return;
+    state.channelBusy.delete(item.provider);
+    setChannelFeedback(`Đã ngắt kết nối ${accountName}.`);
+    await loadChannels();
+  } catch (error) {
+    if (generation !== state.sessionGeneration) return;
+    setChannelFeedback(error.message || 'Không thể ngắt kết nối.', true);
+  } finally {
+    if (generation === state.sessionGeneration && state.channelBusy.has(item.provider)) {
+      state.channelBusy.delete(item.provider);
+      renderChannels({ items: state.channels });
+    }
+  }
+}
 
 const SEO_TARGET_LABELS = {
   robots: 'Robots',
@@ -232,16 +475,24 @@ function renderChannels(result) {
   grid.replaceChildren();
 
   for (const item of items) {
+    const accounts = Array.isArray(item.accounts) ? item.accounts : [];
+    const verifiedAccounts = accounts.filter(hasOfficialConnectionProof);
+    const allAccountsProven = accounts.length > 0 && verifiedAccounts.length === accounts.length;
+    const displayStatus = item.status === 'connected' && allAccountsProven
+      ? 'connected'
+      : item.status === 'connected'
+        ? 'action_required'
+        : item.status;
     const card = document.createElement('article');
-    card.className = `channel-card channel-${item.status}`;
+    card.className = `channel-card channel-${displayStatus}`;
 
     const heading = document.createElement('div');
     heading.className = 'channel-card-heading';
     const name = document.createElement('strong');
     name.textContent = item.display_name || item.provider;
     const badge = document.createElement('span');
-    badge.className = `mini-status ${item.status}`;
-    badge.textContent = CHANNEL_STATUS_LABELS[item.status] || 'Chưa sẵn sàng';
+    badge.className = `mini-status ${displayStatus}`;
+    badge.textContent = CHANNEL_STATUS_LABELS[displayStatus] || 'Chưa sẵn sàng';
     heading.append(name, badge);
 
     const description = document.createElement('p');
@@ -249,15 +500,62 @@ function renderChannels(result) {
     description.textContent = CHANNEL_DESCRIPTIONS[item.provider] || 'Kênh doanh nghiệp chính thức';
 
     const detail = document.createElement('small');
-    const accounts = Array.isArray(item.accounts) ? item.accounts : [];
-    const usable = accounts.filter((account) => account.status === 'connected').length;
-    detail.textContent = usable
-      ? `${usable} tài khoản đang ở trạng thái kết nối`
+    detail.textContent = verifiedAccounts.length
+      ? `${verifiedAccounts.length} tài khoản đã hoàn tất callback OAuth và có credential mã hóa`
       : accounts.length
-        ? `${accounts.length} tài khoản đã ghi nhận nhưng chưa sẵn sàng`
-      : 'OAuth chưa được kích hoạt; hệ thống không tạo kết nối giả.';
+        ? `${accounts.length} bản ghi cần hoàn tất hoặc xác thực lại OAuth chính thức`
+        : channelActionHint(item);
 
     card.append(heading, description, detail);
+
+    if (accounts.length) {
+      const accountList = document.createElement('div');
+      accountList.setAttribute('aria-label', `Tài khoản ${item.display_name || item.provider}`);
+      for (const account of accounts) {
+        const accountLine = document.createElement('small');
+        const accountName = account.external_account?.name || account.external_account?.id || 'Tài khoản chưa xác định';
+        const status = hasOfficialConnectionProof(account)
+          ? 'Đã kết nối'
+          : ['pending', 'disabled', 'revoked'].includes(account.status)
+            ? CHANNEL_STATUS_LABELS[account.status]
+            : 'Cần xác thực lại';
+        accountLine.textContent = `${accountName} · ${status}`;
+        accountList.append(accountLine);
+      }
+      card.append(accountList);
+    }
+
+    if (META_CHANNELS.has(item.provider)) {
+      const actions = document.createElement('div');
+      actions.className = 'topbar-actions';
+      actions.style.marginTop = '12px';
+
+      const connect = document.createElement('button');
+      connect.type = 'button';
+      connect.className = 'primary-button';
+      connect.textContent = verifiedAccounts.length
+        ? 'Kết nối thêm'
+        : accounts.length ? 'Xác thực lại' : 'Kết nối';
+      connect.disabled = !canManageChannels() || !isConnectionReady(item) || state.channelBusy.has(item.provider);
+      connect.setAttribute('aria-busy', state.channelBusy.has(item.provider) ? 'true' : 'false');
+      connect.setAttribute('aria-label', `${connect.textContent} ${item.display_name || item.provider} bằng OAuth chính thức`);
+      connect.addEventListener('click', () => connectChannel(item.provider));
+      actions.append(connect);
+
+      for (const account of accounts) {
+        if (!safeDisconnectApiPath(item, account)) continue;
+        const disconnect = document.createElement('button');
+        disconnect.type = 'button';
+        disconnect.className = 'secondary-button';
+        const accountName = account.external_account?.name || account.external_account?.id || item.display_name;
+        disconnect.textContent = accounts.length > 1 ? `Ngắt ${accountName}` : 'Ngắt';
+        disconnect.disabled = !canManageChannels() || state.channelBusy.has(item.provider);
+        disconnect.setAttribute('aria-label', `Ngắt kết nối ${accountName}`);
+        disconnect.addEventListener('click', () => disconnectChannel(item, account));
+        actions.append(disconnect);
+      }
+      card.append(actions);
+    }
     grid.append(card);
   }
 
@@ -333,15 +631,28 @@ async function loadStatus(manageRefresh = true) {
 
 async function loadChannels() {
   const grid = document.getElementById('channel-grid');
+  const generation = state.sessionGeneration;
+  grid.setAttribute('aria-busy', 'true');
+  grid.replaceChildren(Object.assign(document.createElement('p'), {
+    className: 'muted',
+    textContent: 'Đang đọc trạng thái xác thực mới nhất từ máy chủ…',
+  }));
   try {
-    renderChannels(await api('/channels/connections'));
+    const result = await api('/channels/connections');
+    if (generation !== state.sessionGeneration) return;
+    renderChannels(result);
+    const oauthOutcome = showOauthReturnFeedback();
+    if (oauthOutcome === 'selection') await loadMetaAssetSelection();
   } catch (error) {
-    state.seo = null;
+    if (generation !== state.sessionGeneration) return;
+    state.channels = [];
     grid.replaceChildren();
     const notice = document.createElement('p');
     notice.className = 'error-text';
     notice.textContent = `Không đọc được trạng thái kênh: ${error.message}`;
     grid.append(notice);
+  } finally {
+    if (generation === state.sessionGeneration) grid.setAttribute('aria-busy', 'false');
   }
 }
 
@@ -426,4 +737,5 @@ document.querySelectorAll('[data-tab]').forEach((button) => {
 });
 
 setLoginMode('hotel');
+consumeOauthReturn();
 checkAuth();
