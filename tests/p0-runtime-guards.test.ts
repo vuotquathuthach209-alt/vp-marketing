@@ -16,6 +16,7 @@ process.env.JWT_SECRET = TEST_JWT_SECRET;
 process.env.FB_APP_SECRET = TEST_META_SECRET;
 process.env.META_APP_SECRET = TEST_META_SECRET;
 process.env.MKT_API_SECRET = 'p0-marketing-test-secret-at-least-32-characters';
+process.env.MARKETING_AUTH_SECRET = 'p0-hotel-auth-test-secret-independent-32-chars';
 process.env.MKT_PRIVACY_SUBJECT_HASH_SECRET = 'p0-local-privacy-hash-secret-at-least-32-chars';
 process.env.PMS_INBOUND_URL = 'https://pms.test.invalid';
 const testDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vp-mkt-p0-'));
@@ -255,6 +256,7 @@ test('OTA login policy rejects stale local status, role, owner, or property asso
     full_name: 'Owner',
     email: 'owner@example.invalid',
     hotel_ids: [701],
+    hotels: [{ id: 701, name: 'Mapped hotel', status: 'active' as const }],
   };
   const valid = {
     id: 1,
@@ -269,11 +271,44 @@ test('OTA login policy rejects stale local status, role, owner, or property asso
     ota_hotel_id: 701,
   };
   assert.equal(selectAuthorizedMktUser([valid], otaUser)?.id, 1);
+  assert.equal(selectAuthorizedMktUser([valid], otaUser, 701)?.id, 1);
+  assert.equal(selectAuthorizedMktUser([valid], otaUser, 702), null);
   assert.equal(selectAuthorizedMktUser([{ ...valid, status: 'disabled' }], otaUser), null);
   assert.equal(selectAuthorizedMktUser([{ ...valid, role: 'superadmin' }], otaUser), null);
   assert.equal(selectAuthorizedMktUser([{ ...valid, ota_owner_id: 999 }], otaUser), null);
   assert.equal(selectAuthorizedMktUser([{ ...valid, ota_hotel_id: 702 }], otaUser), null);
   assert.equal(selectAuthorizedMktUser([{ ...valid, hotel_status: 'suspended' }], otaUser), null);
+});
+
+test('hotel auto-provisioning is atomic and idempotent for one property', async () => {
+  const { provisionAuthorizedMktUser } = await import('../src/routes/auth');
+  const id = 36;
+  const otaHotelId = 736;
+  const email = `atomic-${crypto.randomUUID()}@example.invalid`;
+  const now = Date.now();
+  db.prepare(`
+    INSERT INTO mkt_hotels (id, ota_hotel_id, name, slug, plan, status, created_at, updated_at)
+    VALUES (?, ?, 'Atomic Hotel', ?, 'free', 'active', ?, ?)
+  `).run(id, otaHotelId, `atomic-${crypto.randomUUID()}`, now, now);
+  const authority = {
+    ota_owner_id: 736,
+    full_name: 'Atomic Owner',
+    email,
+    hotel_ids: [otaHotelId],
+    hotels: [{ id: otaHotelId, name: 'Atomic Hotel', status: 'active' as const }],
+  };
+  const linked = { id, ota_hotel_id: otaHotelId, name: 'Atomic Hotel', plan: 'free' };
+  try {
+    const first = provisionAuthorizedMktUser(authority, linked);
+    const second = provisionAuthorizedMktUser(authority, linked);
+    assert.equal(first.id, second.id);
+    const count = db.prepare(`SELECT COUNT(*) AS total FROM mkt_users WHERE email = ? AND hotel_id = ?`)
+      .get(email, id) as { total: number };
+    assert.equal(count.total, 1);
+  } finally {
+    db.prepare(`DELETE FROM mkt_users WHERE hotel_id = ?`).run(id);
+    db.prepare(`DELETE FROM mkt_hotels WHERE id = ?`).run(id);
+  }
 });
 
 test('legacy superadmin remains valid for /auth/me without a tenant user row', async () => {

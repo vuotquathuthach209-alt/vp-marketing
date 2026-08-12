@@ -14,12 +14,12 @@ const fixedTimestamp = 1_786_500_123_456;
 const fixedNonce = 'ab'.repeat(32);
 const authorityEnv = {
   HOTEL_AUTH_URL: 'https://sondervn.com/api/internal/marketing-auth/verify',
-  MKT_API_SECRET: serviceSecret,
+  MARKETING_AUTH_SECRET: serviceSecret,
 } as NodeJS.ProcessEnv;
 
 process.env.NODE_ENV = 'test';
 process.env.VP_MARKETING_DATA_DIR = dataDir;
-process.env.MKT_API_SECRET = serviceSecret;
+process.env.MARKETING_AUTH_SECRET = serviceSecret;
 process.env.JWT_SECRET = jwtSecret;
 
 let authModule: typeof import('../src/routes/auth');
@@ -69,8 +69,8 @@ test('signed internal authority binds normalized email, password, original IP, t
       refreshToken: 'must-not-be-returned',
       owner: { id: 17, email: 'owner@hotel.vn', fullName: 'Hotel Owner' },
       hotels: [
-        { id: 25, status: 'active' },
-        { id: 26, status: 'pending' },
+        { id: 25, name: 'Sonder One', status: 'active' },
+        { id: 26, name: 'Sonder Pending', status: 'pending' },
         { id: 27, status: 'suspended' },
       ],
     });
@@ -91,7 +91,8 @@ test('signed internal authority binds normalized email, password, original IP, t
     ota_owner_id: 17,
     email: 'owner@hotel.vn',
     full_name: 'Hotel Owner',
-    hotel_ids: [25, 26],
+    hotel_ids: [25],
+    hotels: [{ id: 25, name: 'Sonder One', status: 'active' }],
   });
   assert.equal(JSON.stringify(result).includes('must-not-be-returned'), false);
 });
@@ -150,7 +151,7 @@ test('authority URL, shared secret and response identity fail closed', async () 
       '203.0.113.8',
       dependencies(ok, {
         HOTEL_AUTH_URL: 'https://sondervn.com/api/hotel/auth/login',
-        MKT_API_SECRET: serviceSecret,
+        MARKETING_AUTH_SECRET: serviceSecret,
       } as NodeJS.ProcessEnv),
     ),
     /HOTEL_AUTHORITY_NOT_CONFIGURED/,
@@ -160,7 +161,7 @@ test('authority URL, shared secret and response identity fail closed', async () 
       'owner@hotel.vn',
       'secret',
       '203.0.113.8',
-      dependencies(ok, { MKT_API_SECRET: 'short' } as NodeJS.ProcessEnv),
+      dependencies(ok, { MARKETING_AUTH_SECRET: 'short' } as NodeJS.ProcessEnv),
     ),
     /HOTEL_AUTHORITY_NOT_CONFIGURED/,
   );
@@ -203,11 +204,11 @@ test('malformed or oversized hotel login fields are rejected before fetch', asyn
   assert.equal(fetchCalls, 0);
 });
 
-test('auth cookie lifetime matches the eight-hour hotel JWT', () => {
-  assert.equal(authModule.AUTH_COOKIE_MAX_AGE_MS, 8 * 60 * 60 * 1000);
+test('auth cookie lifetime bounds canonical ownership revocation to one hour', () => {
+  assert.equal(authModule.AUTH_COOKIE_MAX_AGE_MS, 60 * 60 * 1000);
 });
 
-test('hotel login route forwards the socket IP and emits an eight-hour cookie and JWT', async () => {
+test('hotel login route forwards the socket IP and emits a one-hour cookie and JWT', async () => {
   const nativeFetch = globalThis.fetch;
   const email = `route-owner-${crypto.randomUUID()}@hotel.vn`;
   const originalHotel = testDb.prepare(
@@ -247,16 +248,140 @@ test('hotel login route forwards the socket IP and emits an eight-hour cookie an
     assert.equal(forwardedIp, '127.0.0.1');
 
     const setCookie = response.headers.get('set-cookie') || '';
-    assert.match(setCookie, /(?:^|;)\s*Max-Age=28800(?:;|$)/i);
+    assert.match(setCookie, /(?:^|;)\s*Max-Age=3600(?:;|$)/i);
     const encodedToken = /(?:^|;)\s*auth=([^;]+)/i.exec(setCookie)?.[1];
     assert.ok(encodedToken);
     const payload = jwt.verify(decodeURIComponent(encodedToken), jwtSecret) as jwt.JwtPayload;
-    assert.equal(Number(payload.exp) - Number(payload.iat), 8 * 60 * 60);
+    assert.equal(Number(payload.exp) - Number(payload.iat), 60 * 60);
   } finally {
     globalThis.fetch = nativeFetch;
     await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
     testDb.prepare(`DELETE FROM mkt_users WHERE email = ?`).run(email);
     testDb.prepare(`UPDATE mkt_hotels SET ota_hotel_id = ? WHERE id = 1`)
       .run(originalHotel?.ota_hotel_id ?? null);
+  }
+});
+
+test('multi-property login reveals choices only after password verification and enforces explicit ownership', async () => {
+  const nativeFetch = globalThis.fetch;
+  const email = `multi-owner-${crypto.randomUUID()}@hotel.vn`;
+  const firstId = 41;
+  const secondId = 42;
+  const firstOta = 941;
+  const secondOta = 942;
+  const now = Date.now();
+  for (const [id, otaId, name] of [[firstId, firstOta, 'Hotel One'], [secondId, secondOta, 'Hotel Two']] as const) {
+    testDb.prepare(`
+      INSERT INTO mkt_hotels (id, ota_hotel_id, name, slug, plan, status, created_at, updated_at)
+      VALUES (?, ?, ?, ?, 'free', 'active', ?, ?)
+    `).run(id, otaId, name, `multi-${id}-${crypto.randomUUID()}`, now, now);
+  }
+
+  const app = express();
+  app.set('trust proxy', false);
+  app.use(express.json());
+  app.use('/api/auth', authModule.default);
+  const server = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
+    const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
+  });
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  const url = `http://127.0.0.1:${address.port}/api/auth/login`;
+
+  try {
+    globalThis.fetch = authorityResponse({ success: false, code: 'INVALID_CREDENTIALS' }, 401);
+    const denied = await nativeFetch(url, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password: 'wrong' }),
+    });
+    assert.equal(denied.status, 401);
+    assert.equal(JSON.stringify(await denied.json()).includes('Hotel One'), false);
+
+    globalThis.fetch = authorityResponse({
+      success: true,
+      owner: { id: 941, email, fullName: 'Multi Owner' },
+      hotels: [
+        { id: firstOta, name: 'Hotel One', status: 'active' },
+        { id: secondOta, name: 'Hotel Two', status: 'active' },
+      ],
+    });
+    const needsSelection = await nativeFetch(url, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password: 'correct' }),
+    });
+    const choices = await needsSelection.json() as any;
+    assert.equal(needsSelection.status, 409);
+    assert.equal(choices.code, 'PROPERTY_SELECTION_REQUIRED');
+    assert.deepEqual(choices.properties.map((item: any) => item.hotel_id), [firstOta, secondOta]);
+
+    const wrongProperty = await nativeFetch(url, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password: 'correct', hotel_id: 999_999 }),
+    });
+    assert.equal(wrongProperty.status, 403);
+    assert.equal((await wrongProperty.json() as any).code, 'PROPERTY_NOT_ELIGIBLE');
+
+    const selected = await nativeFetch(url, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password: 'correct', hotel_id: secondOta }),
+    });
+    assert.equal(selected.status, 200);
+    const token = /(?:^|;)\s*auth=([^;]+)/i.exec(selected.headers.get('set-cookie') || '')?.[1];
+    assert.ok(token);
+    const payload = jwt.verify(decodeURIComponent(token), jwtSecret) as jwt.JwtPayload;
+    assert.equal(payload.otaHotelId, secondOta);
+  } finally {
+    globalThis.fetch = nativeFetch;
+    await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    testDb.prepare(`DELETE FROM mkt_users WHERE email = ?`).run(email);
+    testDb.prepare(`DELETE FROM mkt_hotels WHERE id IN (?, ?)`).run(firstId, secondId);
+  }
+});
+
+test('disabled local property is omitted and cannot be selected or re-provisioned', async () => {
+  const nativeFetch = globalThis.fetch;
+  const email = `disabled-owner-${crypto.randomUUID()}@hotel.vn`;
+  const localId = 43;
+  const otaId = 943;
+  const now = Date.now();
+  testDb.prepare(`
+    INSERT INTO mkt_hotels (id, ota_hotel_id, name, slug, plan, status, created_at, updated_at)
+    VALUES (?, ?, 'Disabled Hotel', ?, 'free', 'active', ?, ?)
+  `).run(localId, otaId, `disabled-${crypto.randomUUID()}`, now, now);
+  testDb.prepare(`
+    INSERT INTO mkt_users
+      (email, hotel_id, ota_owner_id, role, display_name, status, created_at, updated_at)
+    VALUES (?, ?, 943, 'owner', 'Disabled Owner', 'disabled', ?, ?)
+  `).run(email, localId, now, now);
+
+  const app = express();
+  app.set('trust proxy', false);
+  app.use(express.json());
+  app.use('/api/auth', authModule.default);
+  const server = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
+    const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
+  });
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  globalThis.fetch = authorityResponse({
+    success: true,
+    owner: { id: 943, email, fullName: 'Disabled Owner' },
+    hotels: [{ id: otaId, name: 'Disabled Hotel', status: 'active' }],
+  });
+  try {
+    const response = await nativeFetch(`http://127.0.0.1:${address.port}/api/auth/login`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password: 'correct', hotel_id: otaId }),
+    });
+    assert.equal(response.status, 403);
+    assert.equal((await response.json() as any).code, 'PROPERTY_NOT_ELIGIBLE');
+    const rows = testDb.prepare(`SELECT COUNT(*) AS total FROM mkt_users WHERE email = ? AND hotel_id = ?`)
+      .get(email, localId) as { total: number };
+    assert.equal(rows.total, 1);
+  } finally {
+    globalThis.fetch = nativeFetch;
+    await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    testDb.prepare(`DELETE FROM mkt_users WHERE email = ?`).run(email);
+    testDb.prepare(`DELETE FROM mkt_hotels WHERE id = ?`).run(localId);
   }
 });

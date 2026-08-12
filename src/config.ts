@@ -22,6 +22,9 @@ function cfg(dbKey: string, envKey: string, defaultVal: string = ''): string {
 
 export const config = {
   port: parseInt(process.env.PORT || '3000', 10),
+  // Revenue Desk is an Nginx-backed internal origin. Binding loopback prevents
+  // clients from bypassing ingress TLS, request limits, and proxy sanitation.
+  bindHost: process.env.BIND_HOST || '127.0.0.1',
   nodeEnv: process.env.NODE_ENV || 'development',
   adminPassword: process.env.ADMIN_PASSWORD || 'change-me-now',
   jwtSecret: process.env.JWT_SECRET || 'dev-secret-change-me',
@@ -102,7 +105,9 @@ export function assertSecureRuntimeConfig(env: NodeJS.ProcessEnv = process.env):
   const pmsInboundUrl = (env.PMS_INBOUND_URL || '').trim();
   const publicUrl = (env.PUBLIC_URL || '').trim();
   const marketingSecret = (env.MKT_API_SECRET || '').trim();
+  const hotelAuthSecret = (env.MARKETING_AUTH_SECRET || '').trim();
   const localPrivacyHashSecret = env.MKT_PRIVACY_SUBJECT_HASH_SECRET || '';
+  const bindHost = (env.BIND_HOST || '127.0.0.1').trim();
   const salesBridgeRequired = String(env.SALES_BRIDGE_REQUIRED || '').toLowerCase() === 'true';
   const occupancyDeskMode = !/^(0|false|no)$/i.test(env.OCCUPANCY_DESK_MODE || 'true');
   if (!occupancyDeskMode) {
@@ -122,14 +127,26 @@ export function assertSecureRuntimeConfig(env: NodeJS.ProcessEnv = process.env):
   if (pmsInboundUrl && !marketingSecret) {
     errors.push('PMS_INBOUND_URL requires MKT_API_SECRET');
   }
-  if (Buffer.byteLength(marketingSecret, 'utf8') < 32) {
-    errors.push('MKT_API_SECRET must contain at least 32 bytes for signed hotel authentication');
+  if (Buffer.byteLength(hotelAuthSecret, 'utf8') < 32) {
+    errors.push('MARKETING_AUTH_SECRET must contain at least 32 bytes for signed hotel authentication');
+  }
+  if (hotelAuthSecret && marketingSecret && hotelAuthSecret === marketingSecret) {
+    errors.push('MARKETING_AUTH_SECRET must be independent from MKT_API_SECRET');
+  }
+  if (hotelAuthSecret && hotelAuthSecret === jwtSecret) {
+    errors.push('MARKETING_AUTH_SECRET must be independent from JWT_SECRET');
   }
   if (Buffer.byteLength(localPrivacyHashSecret, 'utf8') < 32) {
     errors.push('MKT_PRIVACY_SUBJECT_HASH_SECRET must contain at least 32 bytes');
   }
   if (localPrivacyHashSecret && localPrivacyHashSecret === marketingSecret) {
     errors.push('MKT_PRIVACY_SUBJECT_HASH_SECRET must be independent from MKT_API_SECRET');
+  }
+  if (localPrivacyHashSecret && localPrivacyHashSecret === hotelAuthSecret) {
+    errors.push('MKT_PRIVACY_SUBJECT_HASH_SECRET must be independent from MARKETING_AUTH_SECRET');
+  }
+  if (bindHost !== '127.0.0.1') {
+    errors.push('BIND_HOST must be 127.0.0.1 in production');
   }
   if (pmsInboundUrl) {
     try {

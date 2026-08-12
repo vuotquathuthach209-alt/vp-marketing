@@ -27,6 +27,7 @@ test('production accepts strong independently supplied secrets', () => {
     ADMIN_PASSWORD: 'a-strong-admin-password-for-runtime',
     JWT_SECRET: 'a-strong-jwt-signing-secret-with-more-than-32-characters',
     MKT_API_SECRET: 'a-strong-marketing-secret-with-more-than-32-characters',
+    MARKETING_AUTH_SECRET: 'a-different-hotel-auth-secret-with-more-than-32-characters',
     MKT_PRIVACY_SUBJECT_HASH_SECRET: 'a-stable-local-privacy-hash-secret-with-more-than-32-characters',
     PUBLIC_URL: 'https://app.sondervn.com',
   }));
@@ -38,6 +39,7 @@ test('production cannot re-enable frozen legacy schedulers during Phase 0', () =
     ADMIN_PASSWORD: 'a-strong-admin-password-for-runtime',
     JWT_SECRET: 'a-strong-jwt-signing-secret-with-more-than-32-characters',
     MKT_API_SECRET: 'a-strong-marketing-secret-with-more-than-32-characters',
+    MARKETING_AUTH_SECRET: 'a-different-hotel-auth-secret-with-more-than-32-characters',
     MKT_PRIVACY_SUBJECT_HASH_SECRET: 'a-stable-local-privacy-hash-secret-with-more-than-32-characters',
     PUBLIC_URL: 'https://app.sondervn.com',
     OCCUPANCY_DESK_MODE: 'false',
@@ -50,6 +52,7 @@ test('production sales bridge is either disabled or configured as a complete HTT
     ADMIN_PASSWORD: 'a-strong-admin-password-for-runtime',
     JWT_SECRET: 'a-strong-jwt-signing-secret-with-more-than-32-characters',
     MKT_API_SECRET: 'a-strong-marketing-secret-with-more-than-32-characters',
+    MARKETING_AUTH_SECRET: 'a-different-hotel-auth-secret-with-more-than-32-characters',
     MKT_PRIVACY_SUBJECT_HASH_SECRET: 'a-stable-local-privacy-hash-secret-with-more-than-32-characters',
     PUBLIC_URL: 'https://app.sondervn.com',
   };
@@ -70,6 +73,7 @@ test('production sales bridge is either disabled or configured as a complete HTT
       ...base,
       PMS_INBOUND_URL: 'http://pms.example',
       MKT_API_SECRET: 'a-strong-marketing-secret-with-32-characters',
+      MARKETING_AUTH_SECRET: 'a-different-hotel-auth-secret-with-more-than-32-characters',
     }),
     /HTTPS/,
   );
@@ -77,6 +81,7 @@ test('production sales bridge is either disabled or configured as a complete HTT
     ...base,
     PMS_INBOUND_URL: 'https://pms.example',
     MKT_API_SECRET: 'a-strong-marketing-secret-with-more-than-32-characters',
+    MARKETING_AUTH_SECRET: 'a-different-hotel-auth-secret-with-more-than-32-characters',
   }));
 });
 
@@ -86,12 +91,17 @@ test('production pins hotel authentication to the signed internal Sonder endpoin
     ADMIN_PASSWORD: 'a-strong-admin-password-for-runtime',
     JWT_SECRET: 'a-strong-jwt-signing-secret-with-more-than-32-characters',
     MKT_API_SECRET: 'a-strong-marketing-secret-with-more-than-32-characters',
+    MARKETING_AUTH_SECRET: 'a-different-hotel-auth-secret-with-more-than-32-characters',
     MKT_PRIVACY_SUBJECT_HASH_SECRET: 'a-stable-local-privacy-hash-secret-with-more-than-32-characters',
     PUBLIC_URL: 'https://app.sondervn.com',
   };
   assert.throws(
-    () => assertSecureRuntimeConfig({ ...base, MKT_API_SECRET: '' }),
-    /signed hotel authentication/,
+    () => assertSecureRuntimeConfig({ ...base, MARKETING_AUTH_SECRET: '' }),
+    /MARKETING_AUTH_SECRET.*signed hotel authentication/,
+  );
+  assert.throws(
+    () => assertSecureRuntimeConfig({ ...base, MARKETING_AUTH_SECRET: base.MKT_API_SECRET }),
+    /independent from MKT_API_SECRET/,
   );
   assert.throws(
     () => assertSecureRuntimeConfig({
@@ -106,12 +116,27 @@ test('production pins hotel authentication to the signed internal Sonder endpoin
   }));
 });
 
+test('production binds the Marketing origin to loopback', () => {
+  const base = {
+    NODE_ENV: 'production',
+    ADMIN_PASSWORD: 'a-strong-admin-password-for-runtime',
+    JWT_SECRET: 'a-strong-jwt-signing-secret-with-more-than-32-characters',
+    MKT_API_SECRET: 'a-strong-marketing-secret-with-more-than-32-characters',
+    MARKETING_AUTH_SECRET: 'a-different-hotel-auth-secret-with-more-than-32-characters',
+    MKT_PRIVACY_SUBJECT_HASH_SECRET: 'a-stable-local-privacy-hash-secret-with-more-than-32-characters',
+    PUBLIC_URL: 'https://app.sondervn.com',
+  };
+  assert.throws(() => assertSecureRuntimeConfig({ ...base, BIND_HOST: '0.0.0.0' }), /BIND_HOST/);
+  assert.doesNotThrow(() => assertSecureRuntimeConfig({ ...base, BIND_HOST: '127.0.0.1' }));
+});
+
 test('production requires one canonical HTTPS public origin', () => {
   const base = {
     NODE_ENV: 'production',
     ADMIN_PASSWORD: 'a-strong-admin-password-for-runtime',
     JWT_SECRET: 'a-strong-jwt-signing-secret-with-more-than-32-characters',
     MKT_API_SECRET: 'a-strong-marketing-secret-with-more-than-32-characters',
+    MARKETING_AUTH_SECRET: 'a-different-hotel-auth-secret-with-more-than-32-characters',
     MKT_PRIVACY_SUBJECT_HASH_SECRET: 'a-stable-local-privacy-hash-secret-with-more-than-32-characters',
   };
   assert.throws(() => assertSecureRuntimeConfig(base), /PUBLIC_URL/);
@@ -126,6 +151,7 @@ test('production Meta OAuth is either disabled or configured as one complete sec
     ADMIN_PASSWORD: 'a-strong-admin-password-for-runtime',
     JWT_SECRET: 'a-strong-jwt-signing-secret-with-more-than-32-characters',
     MKT_API_SECRET: 'a-strong-marketing-secret-with-more-than-32-characters',
+    MARKETING_AUTH_SECRET: 'a-different-hotel-auth-secret-with-more-than-32-characters',
     MKT_PRIVACY_SUBJECT_HASH_SECRET: 'a-stable-local-privacy-hash-secret-with-more-than-32-characters',
     PUBLIC_URL: 'https://app.sondervn.com',
   };

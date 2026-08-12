@@ -103,6 +103,17 @@ test('tenant data is cleared before a new session or logout can expose the shell
   assert.match(appJs, /generation !== state\.sessionGeneration/);
 });
 
+test('multi-property owners must select one explicit authorized property', () => {
+  assert.match(html, /id="login-property"/);
+  assert.match(appJs, /PROPERTY_SELECTION_REQUIRED/);
+  assert.match(appJs, /hotel_id: Number\(property\.value\)/);
+  assert.match(appJs, /option\.textContent = item\.name/);
+  assert.match(appJs, /login-email'\)\.addEventListener\('input', resetPropertySelection\)/);
+  assert.match(appJs, /function setLoginMode\(mode\) \{\s*resetPropertySelection\(\)/);
+  assert.match(appJs, /logout-btn[\s\S]*resetPropertySelection\(\)/);
+  assert.equal(appJs.includes('innerHTML = item.name'), false);
+});
+
 test('Meta connect UI only follows a server-issued official OAuth session', () => {
   assert.match(appJs, /item\.connect_available === true/);
   assert.match(appJs, /readiness\.oauth_implemented === true/);

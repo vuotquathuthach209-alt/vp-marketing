@@ -27,7 +27,11 @@ async function api(path, options = {}) {
     resetDashboardData();
     showLogin();
   }
-  if (!response.ok) throw new Error(body.error || body.message || `Yêu cầu thất bại (${response.status})`);
+  if (!response.ok) {
+    const apiError = new Error(body.error || body.message || `Yêu cầu thất bại (${response.status})`);
+    Object.assign(apiError, body, { status: response.status });
+    throw apiError;
+  }
   return body;
 }
 
@@ -36,6 +40,7 @@ function show(element, visible) {
 }
 
 function setLoginMode(mode) {
+  resetPropertySelection();
   document.getElementById('login-mode').value = mode;
   show(document.getElementById('login-hotel-fields'), mode === 'hotel');
   show(document.getElementById('login-admin-fields'), mode === 'admin');
@@ -49,6 +54,13 @@ function setLoginMode(mode) {
 function showLogin() {
   show(document.getElementById('login-view'), true);
   show(document.getElementById('app-view'), false);
+}
+
+function resetPropertySelection() {
+  const wrapper = document.getElementById('login-property-fields');
+  const select = document.getElementById('login-property');
+  if (select) select.replaceChildren();
+  show(wrapper, false);
 }
 
 function resetDashboardData() {
@@ -708,15 +720,30 @@ document.getElementById('login-form').addEventListener('submit', async (event) =
   show(error, false);
   submit.disabled = true;
   try {
+    const property = document.getElementById('login-property');
     const body = mode === 'admin'
       ? { password: document.getElementById('login-password').value }
       : {
           email: document.getElementById('login-email').value.trim(),
           password: document.getElementById('login-hotel-password').value,
+          ...(property && property.value ? { hotel_id: Number(property.value) } : {}),
         };
     await api('/auth/login', { method: 'POST', body: JSON.stringify(body) });
     await checkAuth();
   } catch (loginError) {
+    if (loginError.code === 'PROPERTY_SELECTION_REQUIRED' && Array.isArray(loginError.properties)) {
+      const property = document.getElementById('login-property');
+      property.replaceChildren(...loginError.properties.map((item) => {
+        const option = document.createElement('option');
+        option.value = String(item.hotel_id);
+        option.textContent = item.name;
+        return option;
+      }));
+      show(document.getElementById('login-property-fields'), true);
+      error.textContent = 'Vui lòng chọn cơ sở rồi đăng nhập lại.';
+      show(error, true);
+      return;
+    }
     error.textContent = loginError.message;
     show(error, true);
   } finally {
@@ -724,9 +751,12 @@ document.getElementById('login-form').addEventListener('submit', async (event) =
   }
 });
 
+document.getElementById('login-email').addEventListener('input', resetPropertySelection);
+
 document.getElementById('logout-btn').addEventListener('click', async () => {
   try { await api('/auth/logout', { method: 'POST', body: '{}' }); } catch {}
   state.user = null;
+  resetPropertySelection();
   resetDashboardData();
   showLogin();
 });

@@ -39,7 +39,9 @@ app.use(express.json({
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
 
-app.set('trust proxy', 1);
+// Only loopback ingress is trusted. proxy-addr walks X-Forwarded-For from the
+// right, so a client-supplied leftmost value cannot replace Nginx's remote IP.
+app.set('trust proxy', 'loopback');
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 10,
@@ -201,8 +203,8 @@ if (!occupancyDeskMode) {
   app.use((_req, res) => res.status(404).send('Not found'));
 }
 
-app.listen(config.port, () => {
-  console.log(`Sonder Revenue Desk running at http://localhost:${config.port}`);
+app.listen(config.port, config.bindHost, () => {
+  console.log(`Sonder Revenue Desk running at http://${config.bindHost}:${config.port}`);
   console.log(`   Mode: ${occupancyDeskMode ? 'occupancy-desk' : 'legacy'} | TZ: ${config.tz}`);
 
   if (occupancyDeskMode) {

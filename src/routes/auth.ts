@@ -9,7 +9,10 @@ import { liveAuthUserFromPayload } from '../middleware/auth';
 
 const router = Router();
 
-export const AUTH_COOKIE_MAX_AGE_MS = 8 * 60 * 60 * 1000;
+// Hotel sessions are deliberately short-lived: the local mapping is checked on
+// every request and canonical Web ownership is re-established at most one hour
+// later by a fresh credential exchange.
+export const AUTH_COOKIE_MAX_AGE_MS = 60 * 60 * 1000;
 const authCookieOptions = {
   httpOnly: true,
   sameSite: 'lax' as const,
@@ -28,6 +31,7 @@ interface OtaAuthIdentity {
   full_name: string;
   email: string;
   hotel_ids: number[];
+  hotels: Array<{ id: number; name: string; status: 'active' }>;
 }
 
 interface LocalMktAuthUser {
@@ -48,6 +52,7 @@ interface LocalMktAuthUser {
 export function selectAuthorizedMktUser(
   users: LocalMktAuthUser[],
   otaUser: OtaAuthIdentity,
+  requestedOtaHotelId?: number,
 ): LocalMktAuthUser | null {
   const ownedHotels = new Set(
     otaUser.hotel_ids.filter((id) => Number.isSafeInteger(id) && id > 0),
@@ -60,6 +65,7 @@ export function selectAuthorizedMktUser(
       && Number(user.ota_owner_id) === otaUser.ota_owner_id
       && Number.isSafeInteger(otaHotelId)
       && otaHotelId > 0
+      && (requestedOtaHotelId === undefined || otaHotelId === requestedOtaHotelId)
       && ownedHotels.has(otaHotelId);
   }) || null;
 }
@@ -77,6 +83,88 @@ export function selectAuthorizedMktUser(
 
 class HotelAuthorityError extends Error {
   constructor(public readonly status: number, code: string) { super(code); }
+}
+
+interface LinkedMktHotel {
+  id: number;
+  ota_hotel_id: number;
+  name: string;
+  plan: string;
+}
+
+function requestedOtaHotelId(body: Record<string, unknown>): number | undefined {
+  if (!Object.prototype.hasOwnProperty.call(body, 'hotel_id') || body.hotel_id === '') return undefined;
+  const value = typeof body.hotel_id === 'string' && /^\d+$/.test(body.hotel_id)
+    ? Number(body.hotel_id)
+    : body.hotel_id;
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0) {
+    throw new HotelAuthorityError(400, 'HOTEL_AUTH_INPUT_INVALID');
+  }
+  return Number(value);
+}
+
+function linkedMarketingHotels(otaUser: OtaAuthIdentity): LinkedMktHotel[] {
+  const linked: LinkedMktHotel[] = [];
+  for (const hotel of otaUser.hotels) {
+    const row = db.prepare(`
+      SELECT id, ota_hotel_id, name, plan
+        FROM mkt_hotels
+       WHERE ota_hotel_id = ? AND status = 'active'
+       ORDER BY id
+       LIMIT 1
+    `).get(hotel.id) as LinkedMktHotel | undefined;
+    if (row) linked.push(row);
+  }
+  return linked;
+}
+
+function loadLocalMktUsers(email: string): LocalMktAuthUser[] {
+  return db.prepare(`
+    SELECT
+      u.*,
+      h.name AS hotel_name,
+      h.plan,
+      h.status AS hotel_status,
+      h.ota_hotel_id
+    FROM mkt_users u
+    JOIN mkt_hotels h ON h.id = u.hotel_id
+    WHERE lower(u.email) = lower(?)
+    ORDER BY u.id
+  `).all(email) as LocalMktAuthUser[];
+}
+
+/**
+ * Provision exactly one approved property inside a SQLite transaction. The
+ * INSERT OR IGNORE + authoritative re-read makes concurrent login requests
+ * converge on the same UNIQUE(email, hotel_id) row without reviving a disabled
+ * or stale authorization record.
+ */
+export function provisionAuthorizedMktUser(
+  otaUser: OtaAuthIdentity,
+  linkedHotel: LinkedMktHotel,
+): LocalMktAuthUser {
+  return db.transaction(() => {
+    const existing = loadLocalMktUsers(otaUser.email)
+      .filter((user) => Number(user.hotel_id) === linkedHotel.id);
+    if (existing.length > 0) {
+      const authorized = selectAuthorizedMktUser(existing, otaUser, linkedHotel.ota_hotel_id);
+      if (!authorized) throw new HotelAuthorityError(403, 'HOTEL_LOCAL_ACCESS_MISMATCH');
+      return authorized;
+    }
+
+    const now = Date.now();
+    db.prepare(`
+      INSERT OR IGNORE INTO mkt_users
+        (email, hotel_id, ota_owner_id, role, display_name, last_login, status, created_at, updated_at)
+      VALUES (?, ?, ?, 'owner', ?, ?, 'active', ?, ?)
+    `).run(otaUser.email, linkedHotel.id, otaUser.ota_owner_id, otaUser.full_name, now, now, now);
+
+    const created = loadLocalMktUsers(otaUser.email)
+      .filter((user) => Number(user.hotel_id) === linkedHotel.id);
+    const authorized = selectAuthorizedMktUser(created, otaUser, linkedHotel.ota_hotel_id);
+    if (!authorized) throw new HotelAuthorityError(403, 'HOTEL_LOCAL_ACCESS_MISMATCH');
+    return authorized;
+  })();
 }
 
 function hotelAuthorityUrl(env: NodeJS.ProcessEnv): URL {
@@ -131,7 +219,7 @@ export async function verifyHotelCredentials(
 
   const fetchImpl = dependencies.fetchImpl || fetch;
   const env = dependencies.env || process.env;
-  const secret = (env.MKT_API_SECRET || '').trim();
+  const secret = (env.MARKETING_AUTH_SECRET || '').trim();
   if (Buffer.byteLength(secret, 'utf8') < 32) {
     throw new HotelAuthorityError(503, 'HOTEL_AUTHORITY_NOT_CONFIGURED');
   }
@@ -185,17 +273,29 @@ export async function verifyHotelCredentials(
     const ownerId = body?.owner?.id;
     const ownerEmail = normalizedHotelEmail(body?.owner?.email);
     const fullName = typeof body?.owner?.fullName === 'string' ? body.owner.fullName.trim() : '';
-    const hotels = Array.isArray(body?.hotels) ? body.hotels : [];
-    const hotelIds = [...new Set<number>(hotels
+    const rawHotels = Array.isArray(body?.hotels) ? body.hotels : [];
+    const hotels: Array<{ id: number; name: string; status: 'active' }> = rawHotels
       .filter((hotel: any) => hotel && typeof hotel === 'object'
-        && (hotel.status === 'active' || hotel.status === 'pending'))
-      .map((hotel: any) => hotel.id)
-      .filter((id: number) => Number.isSafeInteger(id) && id > 0))];
+        && hotel.status === 'active'
+        && typeof hotel.name === 'string'
+        && hotel.name.trim().length > 0
+        && hotel.name.trim().length <= HOTEL_NAME_MAX_LENGTH
+        && Number.isSafeInteger(hotel.id)
+        && hotel.id > 0)
+      .map((hotel: any) => ({ id: hotel.id, name: hotel.name.trim(), status: 'active' as const }));
+    const uniqueHotels = [...new Map(hotels.map((hotel) => [hotel.id, hotel])).values()];
+    const hotelIds = uniqueHotels.map((hotel) => hotel.id);
     if (!Number.isSafeInteger(ownerId) || ownerId <= 0 || ownerEmail !== email
         || !fullName || fullName.length > HOTEL_NAME_MAX_LENGTH || hotelIds.length === 0) {
       throw new HotelAuthorityError(503, 'HOTEL_AUTHORITY_INVALID_RESPONSE');
     }
-    return { ota_owner_id: ownerId, full_name: fullName, email: ownerEmail, hotel_ids: hotelIds };
+    return {
+      ota_owner_id: ownerId,
+      full_name: fullName,
+      email: ownerEmail,
+      hotel_ids: hotelIds,
+      hotels: uniqueHotels,
+    };
   } catch (error) {
     if (error instanceof HotelAuthorityError) throw error;
     throw new HotelAuthorityError(503, 'HOTEL_AUTHORITY_UNAVAILABLE');
@@ -234,78 +334,60 @@ router.post('/login', async (req, res) => {
   if (hasEmailField) {
     try {
       // Step 1: Verify against OTA DB (read-only)
+      const selectedOtaHotelId = requestedOtaHotelId(body);
       const otaUser = await verifyHotelCredentials(email, password, ip);
       if (!otaUser) {
         return res.status(401).json({ error: 'Email hoặc mật khẩu không đúng' });
       }
 
-      // Step 2: A local user is an authorization record, not just an email
-      // cache. Inspect inactive and stale rows as well so they can never fall
-      // through into auto-provisioning.
-      const localUsers = db.prepare(`
-        SELECT
-          u.*,
-          h.name AS hotel_name,
-          h.plan,
-          h.status AS hotel_status,
-          h.ota_hotel_id
-        FROM mkt_users u
-        JOIN mkt_hotels h ON h.id = u.hotel_id
-        WHERE lower(u.email) = lower(?)
-        ORDER BY u.id
-      `).all(otaUser.email) as LocalMktAuthUser[];
-      let mktUser = selectAuthorizedMktUser(localUsers, otaUser);
+      // Step 2: Resolve the property explicitly when one owner has multiple
+      // active Marketing mappings. A local disabled/stale row for a property is
+      // never replaced by auto-provisioning.
+      const localUsers = loadLocalMktUsers(otaUser.email);
+      const linkedHotels = linkedMarketingHotels(otaUser);
+      const accessibleHotels = linkedHotels.filter((linked) => {
+        const rows = localUsers.filter((user) => Number(user.hotel_id) === linked.id);
+        return rows.length === 0
+          || selectAuthorizedMktUser(rows, otaUser, linked.ota_hotel_id) !== null;
+      });
 
-      if (!mktUser) {
-        if (localUsers.length > 0) {
-          return res.status(403).json({
-            error: 'Quyền truy cập Marketing không còn khớp với tài khoản OTA. Liên hệ quản trị Sonder.',
-          });
-        }
-
-        // Check if there's an mkt_hotel linked to any of their OTA hotels
-        let linkedHotel: { id: number; ota_hotel_id: number; name: string; plan: string } | null = null;
-
-        for (const otaHotelId of otaUser.hotel_ids) {
-          const linked = db.prepare(
-            `SELECT id, ota_hotel_id, name, plan
-               FROM mkt_hotels
-              WHERE ota_hotel_id = ? AND status = 'active'`
-          ).get(otaHotelId) as { id: number; ota_hotel_id: number; name: string; plan: string } | undefined;
-          if (linked) {
-            linkedHotel = linked;
-            break;
-          }
-        }
-
+      let linkedHotel: LinkedMktHotel | undefined;
+      if (selectedOtaHotelId !== undefined) {
+        linkedHotel = accessibleHotels.find((hotel) => hotel.ota_hotel_id === selectedOtaHotelId);
         if (!linkedHotel) {
           return res.status(403).json({
-            error: 'Tài khoản chưa được cấp quyền sử dụng VP Marketing. Liên hệ admin.',
-            ota_verified: true,
+            error: 'Cơ sở đã chọn không được cấp quyền Marketing cho tài khoản này.',
+            code: 'PROPERTY_NOT_ELIGIBLE',
           });
         }
-
-        // Auto-create MKT user
-        const now = Date.now();
-        const r = db.prepare(`
-          INSERT INTO mkt_users (email, hotel_id, ota_owner_id, role, display_name, last_login, status, created_at, updated_at)
-          VALUES (?, ?, ?, 'owner', ?, ?, 'active', ?, ?)
-        `).run(otaUser.email, linkedHotel.id, otaUser.ota_owner_id, otaUser.full_name, now, now, now);
-
-        mktUser = {
-          id: Number(r.lastInsertRowid),
-          email: otaUser.email,
-          hotel_id: linkedHotel.id,
-          role: 'owner',
-          display_name: otaUser.full_name,
-          hotel_name: linkedHotel.name,
-          plan: linkedHotel.plan,
-          hotel_status: 'active',
-          ota_hotel_id: linkedHotel.ota_hotel_id,
-          status: 'active',
-          ota_owner_id: otaUser.ota_owner_id,
-        };
+      } else if (accessibleHotels.length > 1) {
+        return res.status(409).json({
+          error: 'Tài khoản có nhiều cơ sở. Vui lòng chọn cơ sở cần quản lý.',
+          code: 'PROPERTY_SELECTION_REQUIRED',
+          properties: accessibleHotels.map((hotel) => ({
+            hotel_id: hotel.ota_hotel_id,
+            name: hotel.name,
+          })),
+        });
+      } else {
+        [linkedHotel] = accessibleHotels;
       }
+
+      if (!linkedHotel) {
+        return res.status(403).json({
+          error: linkedHotels.length > 0
+            ? 'Quyền truy cập Marketing không còn khớp với tài khoản Sonder. Liên hệ quản trị.'
+            : 'Tài khoản chưa được cấp quyền sử dụng VP Marketing. Liên hệ admin.',
+          ota_verified: true,
+        });
+      }
+
+      const existingForHotel = localUsers.filter((user) => Number(user.hotel_id) === linkedHotel.id);
+      const mktUser = selectAuthorizedMktUser(
+        existingForHotel,
+        otaUser,
+        linkedHotel.ota_hotel_id,
+      ) || provisionAuthorizedMktUser(otaUser, linkedHotel);
 
       // Step 3: Check hotel is active
       if (mktUser.hotel_status !== 'active') {
@@ -335,7 +417,7 @@ router.post('/login', async (req, res) => {
           email: mktUser.email,
         },
         config.jwtSecret,
-        { expiresIn: '8h' }
+        { expiresIn: '1h' }
       );
 
       res.cookie('auth', token, authCookieOptions);
