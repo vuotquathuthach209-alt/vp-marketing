@@ -1,4 +1,6 @@
 import { Request, Response, Router } from 'express';
+import crypto from 'node:crypto';
+import { isIP } from 'node:net';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
 import { config } from '../config';
@@ -7,16 +9,19 @@ import { liveAuthUserFromPayload } from '../middleware/auth';
 
 const router = Router();
 
-// Rate limiting: max 5 login attempts per IP per 15 minutes
-const loginAttempts: Map<string, { count: number; resetAt: number }> = new Map();
-const MAX_ATTEMPTS = 5;
-const WINDOW_MS = 15 * 60 * 1000;
+export const AUTH_COOKIE_MAX_AGE_MS = 8 * 60 * 60 * 1000;
 const authCookieOptions = {
   httpOnly: true,
   sameSite: 'lax' as const,
   secure: config.nodeEnv === 'production',
-  maxAge: 30 * 24 * 60 * 60 * 1000,
+  maxAge: AUTH_COOKIE_MAX_AGE_MS,
 };
+
+const HOTEL_AUTH_ENDPOINT = 'https://sondervn.com/api/internal/marketing-auth/verify';
+const HOTEL_AUTH_RESPONSE_LIMIT_BYTES = 64 * 1024;
+const HOTEL_EMAIL_MAX_LENGTH = 254;
+const HOTEL_PASSWORD_MAX_LENGTH = 1024;
+const HOTEL_NAME_MAX_LENGTH = 200;
 
 interface OtaAuthIdentity {
   ota_owner_id: number;
@@ -59,17 +64,6 @@ export function selectAuthorizedMktUser(
   }) || null;
 }
 
-function checkLoginRateLimit(ip: string): boolean {
-  const now = Date.now();
-  const entry = loginAttempts.get(ip);
-  if (!entry || now > entry.resetAt) {
-    loginAttempts.set(ip, { count: 1, resetAt: now + WINDOW_MS });
-    return true;
-  }
-  entry.count++;
-  return entry.count <= MAX_ATTEMPTS;
-}
-
 /**
  * Sprint 9 Phase 1 — Multi-tenant Auth
  *
@@ -86,13 +80,36 @@ class HotelAuthorityError extends Error {
 }
 
 function hotelAuthorityUrl(env: NodeJS.ProcessEnv): URL {
-  const url = new URL(env.HOTEL_AUTH_URL || 'https://sondervn.com/api/hotel/auth/login');
-  if (url.protocol !== 'https:' || url.hostname !== 'sondervn.com'
-      || url.pathname !== '/api/hotel/auth/login' || url.username || url.password
-      || url.search || url.hash) {
+  const url = new URL(env.HOTEL_AUTH_URL || HOTEL_AUTH_ENDPOINT);
+  if (url.origin !== 'https://sondervn.com'
+      || url.pathname !== '/api/internal/marketing-auth/verify'
+      || url.username || url.password || url.search || url.hash) {
     throw new HotelAuthorityError(503, 'HOTEL_AUTHORITY_NOT_CONFIGURED');
   }
   return url;
+}
+
+function normalizedHotelEmail(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const email = value.trim().toLowerCase();
+  if (!email || email.length > HOTEL_EMAIL_MAX_LENGTH
+      || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return null;
+  return email;
+}
+
+function normalizedClientIp(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const candidate = value.trim();
+  if (!candidate || candidate.includes(',')) return null;
+  const ipv4 = candidate.startsWith('::ffff:') ? candidate.slice(7) : candidate;
+  return isIP(ipv4) ? ipv4 : null;
+}
+
+interface HotelAuthDependencies {
+  fetchImpl?: typeof fetch;
+  env?: NodeJS.ProcessEnv;
+  now?: () => number;
+  nonce?: () => string;
 }
 
 /**
@@ -100,13 +117,35 @@ function hotelAuthorityUrl(env: NodeJS.ProcessEnv): URL {
  * Marketing never reads password hashes or stores the returned Web/PMS tokens.
  */
 export async function verifyHotelCredentials(
-  rawEmail: string,
-  password: string,
-  fetchImpl: typeof fetch = fetch,
-  env: NodeJS.ProcessEnv = process.env,
+  rawEmail: unknown,
+  rawPassword: unknown,
+  rawClientIp: unknown,
+  dependencies: HotelAuthDependencies = {},
 ): Promise<OtaAuthIdentity | null> {
-  const email = String(rawEmail || '').trim().toLowerCase();
-  if (!email || !password) return null;
+  const email = normalizedHotelEmail(rawEmail);
+  const clientIp = normalizedClientIp(rawClientIp);
+  if (!email || typeof rawPassword !== 'string' || rawPassword.length < 1
+      || rawPassword.length > HOTEL_PASSWORD_MAX_LENGTH || !clientIp) {
+    throw new HotelAuthorityError(400, 'HOTEL_AUTH_INPUT_INVALID');
+  }
+
+  const fetchImpl = dependencies.fetchImpl || fetch;
+  const env = dependencies.env || process.env;
+  const secret = (env.MKT_API_SECRET || '').trim();
+  if (Buffer.byteLength(secret, 'utf8') < 32) {
+    throw new HotelAuthorityError(503, 'HOTEL_AUTHORITY_NOT_CONFIGURED');
+  }
+
+  const timestamp = String(Math.trunc((dependencies.now || Date.now)()));
+  const nonce = (dependencies.nonce || (() => crypto.randomBytes(32).toString('hex')))();
+  if (!/^\d{13}$/.test(timestamp) || !/^[a-f0-9]{64}$/i.test(nonce)) {
+    throw new HotelAuthorityError(503, 'HOTEL_AUTHORITY_NOT_CONFIGURED');
+  }
+  const rawBody = JSON.stringify({ email, password: rawPassword, client_ip: clientIp });
+  const signature = crypto.createHmac('sha256', secret)
+    .update(`${timestamp}.${nonce}.${rawBody}`)
+    .digest('hex');
+
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 10_000);
   try {
@@ -114,32 +153,46 @@ export async function verifyHotelCredentials(
       method: 'POST',
       redirect: 'error',
       signal: controller.signal,
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ email, password }),
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'X-Mkt-Auth-Timestamp': timestamp,
+        'X-Mkt-Auth-Nonce': nonce,
+        'X-Mkt-Auth-Signature': signature,
+      },
+      body: rawBody,
     });
     const declaredLength = Number(response.headers.get('content-length') || 0);
-    if (declaredLength > 64 * 1024) throw new HotelAuthorityError(503, 'HOTEL_AUTHORITY_INVALID_RESPONSE');
+    if (declaredLength > HOTEL_AUTH_RESPONSE_LIMIT_BYTES) {
+      throw new HotelAuthorityError(503, 'HOTEL_AUTHORITY_INVALID_RESPONSE');
+    }
     const raw = await response.text();
-    if (Buffer.byteLength(raw, 'utf8') > 64 * 1024) {
+    if (Buffer.byteLength(raw, 'utf8') > HOTEL_AUTH_RESPONSE_LIMIT_BYTES) {
       throw new HotelAuthorityError(503, 'HOTEL_AUTHORITY_INVALID_RESPONSE');
     }
     let body: any = null;
     try { body = raw ? JSON.parse(raw) : null; }
     catch { throw new HotelAuthorityError(503, 'HOTEL_AUTHORITY_INVALID_RESPONSE'); }
-    if (response.status === 400 || response.status === 401 || response.status === 403) return null;
-    if (response.status === 429) throw new HotelAuthorityError(429, 'HOTEL_AUTHORITY_RATE_LIMITED');
+    if (response.status === 401 && body?.code === 'INVALID_CREDENTIALS') return null;
+    if (response.status === 403 && body?.code === 'ACCOUNT_NOT_ELIGIBLE') {
+      throw new HotelAuthorityError(403, 'HOTEL_ACCOUNT_NOT_ELIGIBLE');
+    }
+    if (response.status === 429 && body?.code === 'AUTH_RATE_LIMITED') {
+      throw new HotelAuthorityError(429, 'HOTEL_AUTHORITY_RATE_LIMITED');
+    }
     if (!response.ok || body?.success !== true) throw new HotelAuthorityError(503, 'HOTEL_AUTHORITY_UNAVAILABLE');
 
-    const ownerId = Number(body?.owner?.id);
-    const ownerEmail = String(body?.owner?.email || '').trim().toLowerCase();
-    const fullName = String(body?.owner?.fullName || '').trim();
+    const ownerId = body?.owner?.id;
+    const ownerEmail = normalizedHotelEmail(body?.owner?.email);
+    const fullName = typeof body?.owner?.fullName === 'string' ? body.owner.fullName.trim() : '';
     const hotels = Array.isArray(body?.hotels) ? body.hotels : [];
     const hotelIds = [...new Set<number>(hotels
-      .filter((hotel: any) => hotel?.status === 'active' || hotel?.status === 'pending')
-      .map((hotel: any) => Number(hotel?.id))
+      .filter((hotel: any) => hotel && typeof hotel === 'object'
+        && (hotel.status === 'active' || hotel.status === 'pending'))
+      .map((hotel: any) => hotel.id)
       .filter((id: number) => Number.isSafeInteger(id) && id > 0))];
     if (!Number.isSafeInteger(ownerId) || ownerId <= 0 || ownerEmail !== email
-        || !fullName || hotelIds.length === 0) {
+        || !fullName || fullName.length > HOTEL_NAME_MAX_LENGTH || hotelIds.length === 0) {
       throw new HotelAuthorityError(503, 'HOTEL_AUTHORITY_INVALID_RESPONSE');
     }
     return { ota_owner_id: ownerId, full_name: fullName, email: ownerEmail, hotel_ids: hotelIds };
@@ -156,14 +209,15 @@ router.post('/login', async (req, res) => {
   // not read X-Forwarded-For directly: a client reaching the app port could
   // otherwise rotate that header and bypass the login limiter.
   const ip = req.ip || req.socket.remoteAddress || '';
-  if (!checkLoginRateLimit(ip)) {
-    return res.status(429).json({ error: 'Qua nhieu lan dang nhap. Vui long doi 15 phut.' });
-  }
-
-  const { password, email } = req.body;
+  const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
+  const { password, email } = body;
+  const hasEmailField = Object.prototype.hasOwnProperty.call(body, 'email');
 
   // Mode 1: Admin password (backward compat / superadmin)
-  if (password && !email) {
+  if (!hasEmailField && typeof password === 'string') {
+    if (password.length < 1 || password.length > HOTEL_PASSWORD_MAX_LENGTH) {
+      return res.status(400).json({ error: 'Du lieu dang nhap khong hop le' });
+    }
     if (password !== config.adminPassword) {
       return res.status(401).json({ error: 'Sai mật khẩu' });
     }
@@ -177,11 +231,10 @@ router.post('/login', async (req, res) => {
   }
 
   // Mode 2: OTA email login
-  if (email && password) {
+  if (hasEmailField) {
     try {
       // Step 1: Verify against OTA DB (read-only)
-      const normalizedEmail = String(email).trim().toLowerCase();
-      const otaUser = await verifyHotelCredentials(normalizedEmail, password);
+      const otaUser = await verifyHotelCredentials(email, password, ip);
       if (!otaUser) {
         return res.status(401).json({ error: 'Email hoặc mật khẩu không đúng' });
       }
@@ -296,9 +349,13 @@ router.post('/login', async (req, res) => {
       });
     } catch (e: any) {
       if (e instanceof HotelAuthorityError) {
-        const message = e.status === 429
-          ? 'Quá nhiều lần đăng nhập. Vui lòng thử lại sau.'
-          : 'Dịch vụ xác thực Sonder đang tạm thời không khả dụng. Vui lòng thử lại.';
+        const message = e.status === 400
+          ? 'Dữ liệu đăng nhập không hợp lệ.'
+          : e.status === 403
+            ? 'Tài khoản khách sạn chưa đủ điều kiện sử dụng Marketing. Vui lòng liên hệ quản trị Sonder.'
+          : e.status === 429
+            ? 'Quá nhiều lần đăng nhập. Vui lòng thử lại sau.'
+            : 'Dịch vụ xác thực Sonder đang tạm thời không khả dụng. Vui lòng thử lại.';
         return res.status(e.status).json({ error: message, code: e.message });
       }
       // v23: don't leak internal error details to client

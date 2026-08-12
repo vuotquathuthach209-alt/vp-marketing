@@ -26,6 +26,7 @@ test('production accepts strong independently supplied secrets', () => {
     NODE_ENV: 'production',
     ADMIN_PASSWORD: 'a-strong-admin-password-for-runtime',
     JWT_SECRET: 'a-strong-jwt-signing-secret-with-more-than-32-characters',
+    MKT_API_SECRET: 'a-strong-marketing-secret-with-more-than-32-characters',
     MKT_PRIVACY_SUBJECT_HASH_SECRET: 'a-stable-local-privacy-hash-secret-with-more-than-32-characters',
     PUBLIC_URL: 'https://app.sondervn.com',
   }));
@@ -36,6 +37,7 @@ test('production cannot re-enable frozen legacy schedulers during Phase 0', () =
     NODE_ENV: 'production',
     ADMIN_PASSWORD: 'a-strong-admin-password-for-runtime',
     JWT_SECRET: 'a-strong-jwt-signing-secret-with-more-than-32-characters',
+    MKT_API_SECRET: 'a-strong-marketing-secret-with-more-than-32-characters',
     MKT_PRIVACY_SUBJECT_HASH_SECRET: 'a-stable-local-privacy-hash-secret-with-more-than-32-characters',
     PUBLIC_URL: 'https://app.sondervn.com',
     OCCUPANCY_DESK_MODE: 'false',
@@ -47,6 +49,7 @@ test('production sales bridge is either disabled or configured as a complete HTT
     NODE_ENV: 'production',
     ADMIN_PASSWORD: 'a-strong-admin-password-for-runtime',
     JWT_SECRET: 'a-strong-jwt-signing-secret-with-more-than-32-characters',
+    MKT_API_SECRET: 'a-strong-marketing-secret-with-more-than-32-characters',
     MKT_PRIVACY_SUBJECT_HASH_SECRET: 'a-stable-local-privacy-hash-secret-with-more-than-32-characters',
     PUBLIC_URL: 'https://app.sondervn.com',
   };
@@ -55,8 +58,12 @@ test('production sales bridge is either disabled or configured as a complete HTT
     /Sales bridge is required/,
   );
   assert.throws(
-    () => assertSecureRuntimeConfig({ ...base, PMS_INBOUND_URL: 'https://pms.example' }),
-    /configured together/,
+    () => assertSecureRuntimeConfig({
+      ...base,
+      PMS_INBOUND_URL: 'https://pms.example',
+      MKT_API_SECRET: '',
+    }),
+    /requires MKT_API_SECRET/,
   );
   assert.throws(
     () => assertSecureRuntimeConfig({
@@ -73,11 +80,38 @@ test('production sales bridge is either disabled or configured as a complete HTT
   }));
 });
 
+test('production pins hotel authentication to the signed internal Sonder endpoint', () => {
+  const base = {
+    NODE_ENV: 'production',
+    ADMIN_PASSWORD: 'a-strong-admin-password-for-runtime',
+    JWT_SECRET: 'a-strong-jwt-signing-secret-with-more-than-32-characters',
+    MKT_API_SECRET: 'a-strong-marketing-secret-with-more-than-32-characters',
+    MKT_PRIVACY_SUBJECT_HASH_SECRET: 'a-stable-local-privacy-hash-secret-with-more-than-32-characters',
+    PUBLIC_URL: 'https://app.sondervn.com',
+  };
+  assert.throws(
+    () => assertSecureRuntimeConfig({ ...base, MKT_API_SECRET: '' }),
+    /signed hotel authentication/,
+  );
+  assert.throws(
+    () => assertSecureRuntimeConfig({
+      ...base,
+      HOTEL_AUTH_URL: 'https://sondervn.com/api/hotel/auth/login',
+    }),
+    /canonical signed Sonder hotel-auth endpoint/,
+  );
+  assert.doesNotThrow(() => assertSecureRuntimeConfig({
+    ...base,
+    HOTEL_AUTH_URL: 'https://sondervn.com/api/internal/marketing-auth/verify',
+  }));
+});
+
 test('production requires one canonical HTTPS public origin', () => {
   const base = {
     NODE_ENV: 'production',
     ADMIN_PASSWORD: 'a-strong-admin-password-for-runtime',
     JWT_SECRET: 'a-strong-jwt-signing-secret-with-more-than-32-characters',
+    MKT_API_SECRET: 'a-strong-marketing-secret-with-more-than-32-characters',
     MKT_PRIVACY_SUBJECT_HASH_SECRET: 'a-stable-local-privacy-hash-secret-with-more-than-32-characters',
   };
   assert.throws(() => assertSecureRuntimeConfig(base), /PUBLIC_URL/);
@@ -91,6 +125,7 @@ test('production Meta OAuth is either disabled or configured as one complete sec
     NODE_ENV: 'production',
     ADMIN_PASSWORD: 'a-strong-admin-password-for-runtime',
     JWT_SECRET: 'a-strong-jwt-signing-secret-with-more-than-32-characters',
+    MKT_API_SECRET: 'a-strong-marketing-secret-with-more-than-32-characters',
     MKT_PRIVACY_SUBJECT_HASH_SECRET: 'a-stable-local-privacy-hash-secret-with-more-than-32-characters',
     PUBLIC_URL: 'https://app.sondervn.com',
   };

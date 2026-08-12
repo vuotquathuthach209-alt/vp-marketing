@@ -119,11 +119,11 @@ export function assertSecureRuntimeConfig(env: NodeJS.ProcessEnv = process.env):
   if (salesBridgeRequired && (!pmsInboundUrl || !marketingSecret)) {
     errors.push('Sales bridge is required but PMS_INBOUND_URL/MKT_API_SECRET are missing');
   }
-  if (!!pmsInboundUrl !== !!marketingSecret) {
-    errors.push('PMS_INBOUND_URL and MKT_API_SECRET must be configured together');
+  if (pmsInboundUrl && !marketingSecret) {
+    errors.push('PMS_INBOUND_URL requires MKT_API_SECRET');
   }
-  if (marketingSecret && marketingSecret.length < 32) {
-    errors.push('MKT_API_SECRET must contain at least 32 characters');
+  if (Buffer.byteLength(marketingSecret, 'utf8') < 32) {
+    errors.push('MKT_API_SECRET must contain at least 32 bytes for signed hotel authentication');
   }
   if (Buffer.byteLength(localPrivacyHashSecret, 'utf8') < 32) {
     errors.push('MKT_PRIVACY_SUBJECT_HASH_SECRET must contain at least 32 bytes');
@@ -158,14 +158,14 @@ export function assertSecureRuntimeConfig(env: NodeJS.ProcessEnv = process.env):
   }
 
   try {
-    const hotelAuthUrl = new URL(env.HOTEL_AUTH_URL || 'https://sondervn.com/api/hotel/auth/login');
-    if (hotelAuthUrl.protocol !== 'https:' || hotelAuthUrl.hostname !== 'sondervn.com'
-        || hotelAuthUrl.pathname !== '/api/hotel/auth/login'
+    const hotelAuthUrl = new URL(env.HOTEL_AUTH_URL || 'https://sondervn.com/api/internal/marketing-auth/verify');
+    if (hotelAuthUrl.origin !== 'https://sondervn.com'
+        || hotelAuthUrl.pathname !== '/api/internal/marketing-auth/verify'
         || hotelAuthUrl.username || hotelAuthUrl.password || hotelAuthUrl.search || hotelAuthUrl.hash) {
-      errors.push('HOTEL_AUTH_URL must be the canonical Sonder HTTPS hotel login endpoint');
+      errors.push('HOTEL_AUTH_URL must be the canonical signed Sonder hotel-auth endpoint');
     }
   } catch {
-    errors.push('HOTEL_AUTH_URL must be the canonical Sonder HTTPS hotel login endpoint');
+    errors.push('HOTEL_AUTH_URL must be the canonical signed Sonder hotel-auth endpoint');
   }
 
   if (errors.length > 0) {
