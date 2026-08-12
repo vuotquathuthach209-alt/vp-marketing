@@ -92,13 +92,23 @@ APIs are automated.
 
 ### Integrate instead of rebuilding
 
-- Official Facebook Page, Zalo OA and web messaging transports.
+- Official Facebook Page/Instagram, Zalo OA, TikTok Business, WhatsApp
+  Business, Google Business Profile, YouTube and web transports, one provider
+  at a time after OAuth/app review approval.
 - Payment/VietQR providers.
 - Generic media generation and social scheduling tools.
 
+### Preserve as a supporting capability
+
+- First-party Sonder Web SEO: public pages, published blog, robots, sitemaps,
+  canonical/indexability and structured-data health.
+- Monitoring is read-only. Fixes and publishing require explicit human review;
+  the system does not scrape Google or auto-publish AI articles.
+
 ### Freeze and remove from the primary navigation
 
-- Generic SEO/blog factory and keyword tooling.
+- Generic SEO/blog content factory, keyword-rank vanity tooling and automatic
+  publishing. This does not freeze the first-party Web SEO capability above.
 - V5/V5T footage and video studio.
 - Generic campaign, trend, hashtag and social-audit tooling.
 - Copyright scanner and standalone reputation management.

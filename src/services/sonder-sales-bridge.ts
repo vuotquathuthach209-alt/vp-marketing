@@ -379,8 +379,16 @@ export function getSalesOutboxStats(hotelId?: number) {
       FROM sonder_sales_outbox ${where}
      GROUP BY status
   `).all(...params) as Array<{ status: string; count: number }>;
+  const evidence = db.prepare(`
+    SELECT
+      MAX(CASE WHEN status = 'sent' THEN sent_at END) AS last_success_at,
+      MAX(CASE WHEN status = 'failed' THEN updated_at END) AS last_failure_at
+    FROM sonder_sales_outbox ${where}
+  `).get(...params) as { last_success_at?: number | null; last_failure_at?: number | null };
   return {
     configured: !!(process.env.MKT_API_SECRET && process.env.PMS_INBOUND_URL),
     counts: Object.fromEntries(rows.map((row) => [row.status, row.count])),
+    last_success_at: evidence?.last_success_at ?? null,
+    last_failure_at: evidence?.last_failure_at ?? null,
   };
 }

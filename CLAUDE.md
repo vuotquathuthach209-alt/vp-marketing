@@ -1,177 +1,115 @@
-# VP Marketing — Rules & Direction
+# Sonder Revenue / Occupancy Desk — Project Rules
 
-> **BẮT BUỘC đọc & tuân thủ ở MỌI phiên làm việc với repo này.**
+Read and follow this file for every task in this repository. The canonical
+product scope is [docs/SAAS-OCCUPANCY-DESK.md](docs/SAAS-OCCUPANCY-DESK.md).
 
-## 🎯 Strategic Direction (updated 2026-08-12)
+## Product objective
 
-> **Superseding product decision:** this service is being reduced to the
-> Occupancy Desk for the Sonder SaaS platform. The canonical scope and release
-> gates are in `docs/SAAS-OCCUPANCY-DESK.md`. Where older directions in this file
-> describe the 2026-05-11 content/SEO pivot or prohibit all lead/booking support,
-> the new document takes precedence.
+Convert high-intent accommodation demand into attributable bookings, renewals
+and recovered occupied nights for hotels and serviced apartments using Sonder.
 
-The service captures and qualifies accommodation demand, reads property context
-through approved Sonder APIs, and sends signed, idempotent leads to PMS. It must
-not write directly to the PMS/OTA database. PMS remains the owner of inventory,
-pricing, holds, deposits, bookings and operational state.
+The application is **not** a generic all-in-one marketing suite. Its primary
+surface contains only:
 
-Current phase: **security containment and contract-first integration**. Do not
-deploy, enable autonomous replies, or add a second channel until the release
-gates in the canonical scope document pass.
+1. **Cần xử lý** — new, failed or overdue demand requiring action.
+2. **Cơ hội** — qualified need through quote/deposit to won or lost.
+3. **Kết quả** — booked/renewed room-nights and attributable net revenue.
 
-## Legacy direction (2026-05-11, retained for historical context)
+The North Star is confirmed direct room revenue created or recovered per
+property per rolling 30 days. Posts, reach, impressions and generated content
+are not success metrics.
 
-> The rules in this legacy section are historical only. Do not use them to
-> override the current Occupancy Desk scope above.
+## System ownership
 
-**Sondervn = nền tảng trung gian bán phòng cho khách sạn đối tác** (OTA marketplace).
+Marketing owns approved channel capture, conversation references, intent
+extraction, attribution and reliable signed delivery to Sonder.
 
-VP Marketing là **back-office tool** cho Sondervn — KHÔNG bán phòng trực tiếp, KHÔNG chat bot, KHÔNG auto-reply Facebook.
+PMS owns property mapping, inventory, rates, availability, holds, bookings,
+folios, payments and operational state. Sonder Web / CHDV owns public booking
+surfaces and monthly-rental contracts.
 
-### Tool có 3 mảng chính:
+- Never write directly to PMS, OTA or CHDV databases.
+- Cross-system writes use authenticated, versioned and idempotent APIs.
+- AI may extract, summarize, translate and draft. AI must never invent or
+  override availability, price, discounts or booking confirmation.
+- Customer handling belongs in the PMS Revenue Inbox; do not build a second CRM
+  source of truth in Marketing.
 
-1. **🎨 Content & Posts** — V5T pipeline (real photos từ Drive → caption → carousel → đăng FB)
-2. **🔍 SEO** — Multi-platform:
-   - Google Web SEO (sondervn.com page crawl + audit + schema + scorecard + keyword tracking) ✅ ĐÃ XÂY
-   - Facebook Page SEO (audit About, post performance, hashtag strategy)
-   - Instagram SEO (bio, hashtags, alt-text)
-   - TikTok / YouTube / Threads SEO
-3. **💬 Customer Care** — KHÔNG bot tự reply:
-   - Aggregated inbox (FB comments + messages — read-only view cho admin)
-   - Reviews monitor (Google Maps + FB reviews → centralized + sentiment analysis)
-   - Response template library (admin curates, copy-paste manual)
-   - Telegram alert khi có review/comment urgent
+## Build now
 
-### Quy tắc bất biến:
+- Tenant-safe lead capture and stable source deduplication.
+- Durable HMAC-signed outbox delivery to PMS.
+- Official PMS context for property, availability, rate and policy.
+- Short workflow: new → qualified → quoted → deposit pending → won/lost.
+- Human-reviewed response/quote drafts.
+- Quote expiry, follow-up, loss reason and attribution.
+- Privacy consent, retention/erasure and audit evidence.
+- Mobile notifications and one-tap actions only after the PMS operator inbox is
+  complete.
 
-- ❌ **KHÔNG xây bot AI bán phòng** — khách sạn đối tác xử lý booking trực tiếp.
-- ❌ **KHÔNG auto-reply Facebook** — Meta AI tự handle, admin tự duyệt khi cần.
-- ❌ **KHÔNG đụng OTA DB ghi/sửa** — chỉ read-only (legal mandate).
-- ✅ **Customer care = aggregation + alerting + templates** — admin vẫn là người trả lời.
+## Frozen scope
 
-## 🚀 Deployment Architecture
+Do not expose, repair or extend these legacy modules unless the user explicitly
+reverses the product decision:
 
-```
-┌──────────────────┐  git push  ┌──────────┐  ssh+pull+restart  ┌────────────────┐
-│ Local (Windows)  │ ─────────▶ │  GitHub  │ ─────────────────▶ │  VP MKT VPS    │
-│ C:\Users\USER\   │            │   main   │                    │ 103.82.193.74  │
-│ tự động đăng FB  │            │          │                    │   (8c/15GB)    │
-└──────────────────┘            └──────────┘                    └────────────────┘
-```
+- Generic SEO article/keyword/content factories. First-party Web SEO health,
+  crawlability and the published Sonder blog remain active and read-only by
+  default; publishing still requires an explicit human action.
+- Content calendar, trend/viral research and generic campaigns.
+- Auto-post/cross-post, creative studio, V5/V5T image/video pipelines.
+- Follower/reach/like dashboards and generic social analytics.
+- Ads manager, newsletter/broadcast, affiliate, loyalty and reputation suites.
+- Generic chatbot/persona/multi-agent builders.
+- Direct OTA database editor/schema/PII viewer.
+- Global AI keys, banking and infrastructure settings in tenant UI.
 
-- **Production VPS:** `103.82.193.74` (root / REDACTED_USE_VPS_PASSWORD_ENV, port 22)
-- **Stack:** Ubuntu 24.04, Node 20+, PM2, Nginx, Ollama (local AI)
-- **App path:** `/opt/vp-marketing`
-- **Deploy flow:**
-  1. `git push origin main`
-  2. SSH vào VPS → `cd /opt/vp-marketing && git pull && npm install && pm2 restart vp-mkt`
+Keep legacy source and tables during the transition for rollback and historical
+data. Do not mount them in focused production mode and do not drop tables without
+an approved migration, verified backup and retention decision.
 
-## 🚫 CẤM TUYỆT ĐỐI
+## Runtime contract
 
-1. **KHÔNG SSH / deploy vào VPS `103.82.192.197`** — đó là hệ iSonder hoàn toàn khác.
-2. **KHÔNG commit secrets** (API key, password) vào Git — dùng `.env` trên VPS.
-3. **KHÔNG edit DB production trực tiếp** — phải qua migration trong `src/db.ts`.
-4. **KHÔNG xây lại** chat bot / auto-reply / booking flow — đã loại bỏ theo strategic pivot 2026-05-11.
-5. **KHÔNG ghi/sửa/xóa OTA database** (`103.153.73.97` / `OTA-WEB`):
-   - OTA là PRODUCTION — chứa data của nhiều khách sạn đối tác.
-   - Project này CHỈ ĐƯỢC ĐỌC: SELECT / SHOW / DESCRIBE / EXPLAIN.
-   - Mọi query phải đi qua `otaQueryReadOnly()` (`src/services/ota-readonly-guard.ts`).
-   - Guard throw `OtaReadOnlyViolation` ngay nếu phát hiện INSERT/UPDATE/DELETE/DROP/TRUNCATE/ALTER/CREATE/GRANT/REPLACE/MERGE/CALL/LOAD/FLUSH/etc.
+`OCCUPANCY_DESK_MODE=true` is the production default and must:
 
-## ✅ Nguyên tắc làm việc
+- expose only the focused UI and required auth/occupancy/privacy/blog contracts,
+  official channel readiness, and first-party Web SEO health;
+- avoid importing or starting legacy Telegram, auto-post, SEO content-generation,
+  campaign or media schedulers;
+- keep sales/privacy outbox retry, local verified backup and PII retention jobs;
+- return 404 for frozen admin/API surfaces.
 
-- Mọi thay đổi code → commit → push lên GitHub main.
-- Trên VPS `103.82.193.74`: kéo code mới → restart PM2.
-- Secrets → chỉ nằm trong `/opt/vp-marketing/.env` trên VPS.
-- Migration mới → `safeAddColumn()` hoặc `CREATE TABLE IF NOT EXISTS` trong `src/db.ts`.
+The legacy runtime is a rollback path for development only. Production config
+must reject `OCCUPANCY_DESK_MODE=false`.
 
-## 🤖 AI Stack
+## Security and data rules
 
-| Task | Provider | Model | Why |
-|------|----------|-------|-----|
-| Image vision (alt-text, V5T tag) | Google Gemini | `gemini-2.5-flash` | Free tier rộng, image input |
-| Caption generation (V5T, post-writer) | Anthropic Claude | `claude-sonnet-4-6` | Quality |
-| Fallback / cheap tasks | Ollama local / Groq | `qwen2.5:7b-instruct-q4` / `llama-3.3-70b` | Free, local |
-| Embeddings (V5T similarity, ranking) | Local ONNX | MiniLM | Free |
-| Keyword ranking | Google Custom Search / SerpAPI | — | Pay per query |
+- Never commit credentials, tokens, passwords, private keys or customer PII.
+- Never log raw lead payloads or identifiers after delivery/erasure.
+- Every tenant read/write derives scope from the authenticated identity; never
+  default to property/hotel 1.
+- Remote URL fetches must use the shared SSRF-safe validator.
+- Public channel callbacks require official signatures; retries use the same
+  idempotency key.
+- Previously exposed credentials remain compromised until rotated/revoked and
+  removed from Git history; redaction alone is not remediation.
 
-## 🔐 Secrets (trong `/opt/vp-marketing/.env` trên VPS)
+## Quality and release gates
 
-```
-GOOGLE_API_KEY=...        # Gemini Vision + CSE
-GROQ_API_KEY=...          # Fallback LLM
-ANTHROPIC_API_KEY=...     # Claude (V5T captions)
-FB_APP_ID=...
-FB_APP_SECRET=...
-TELEGRAM_BOT_TOKEN=...    # Admin alerts (not chat)
-OLLAMA_HOST=http://127.0.0.1:11434
-PORT=3000
-NODE_ENV=production
-```
-
-Settings tự cấu hình qua DB (SQLite `settings` table):
-- `gdrive_folder_id` — Drive divider cho V5T
-- `google_cse_id` — Custom Search engine ID (for keyword ranking)
-- `serpapi_key` (optional, alternative to CSE)
-- `seo_daily_cron_enabled` (default true)
-
-## 📦 Sanity check trước khi push
+Run before every handoff:
 
 ```bash
-npx tsc --noEmit      # TypeScript sạch
-git status            # không file rác
+npm run build
+npm test
 ```
 
-## 📁 Structure
+Do not activate a new channel or autonomous response until:
 
-```
-src/
-├── routes/
-│   ├── seo.ts              — SEO Google Web (crawl/audit/scorecard/keywords/schema)
-│   ├── care.ts             — Customer Care (inbox/reviews/templates) — TO BUILD
-│   ├── posts.ts            — V5T posts
-│   ├── ota.ts              — OTA read-only DB
-│   ├── product-auto-post   — Auto-post hotel images (existing)
-│   ├── analytics.ts        — Post performance metrics
-│   ├── settings.ts, admin.ts, auth.ts, etc.
-├── services/
-│   ├── seo/                — Web SEO foundation
-│   │   ├── crawler.ts, auditor (inline), schema-gen, alt-text,
-│   │   │ keyword-tracker, scorecard, daily-cron
-│   │   └── channels/       — Per-platform SEO (TO BUILD: facebook.ts, instagram.ts)
-│   ├── care/               — Customer Care (TO BUILD)
-│   │   ├── reviews.ts      — Reviews monitor
-│   │   ├── inbox.ts        — Unified comment/message view
-│   │   ├── sentiment.ts    — Gemini-powered sentiment
-│   │   ├── templates.ts    — Response template library
-│   │   └── notifier.ts     — Telegram alert
-│   ├── v5t/                — Text/image post pipeline (ACTIVE)
-│   ├── v5/                 — Used by V5T composer fallback (keep)
-│   ├── product-auto-post/  — Daily auto-post hotel images
-│   ├── ota-db.ts, ota-readonly-guard.ts, ota-sync.ts, ota-reader.ts
-│   ├── analytics.ts, fb-metrics-puller.ts
-│   ├── router.ts, claude.ts, ai-cache.ts
-│   ├── facebook.ts, cross-post-sync.ts
-│   ├── telegram.ts, email.ts (admin alerts)
-│   └── scheduler.ts
-├── public/                 — Static frontend (index.html + app.js)
-└── db.ts                   — SQLite schema (KEEP all CREATE TABLE IF NOT EXISTS)
+- the first channel has reliable capture, dedupe and human handoff;
+- PMS property mapping and price/availability are verified;
+- operators can claim, contact and close the lead;
+- booking/deposit outcomes return with attribution;
+- cross-tenant, wrong-price and duplicate-booking tests are green.
 
-data/db.sqlite              — Production DB (persisted trên VPS)
-```
-
-## 🆘 Quick ops
-
-```bash
-# SSH vào VPS
-ssh root@103.82.193.74
-
-# Xem log
-pm2 logs vp-mkt --lines 100
-
-# Restart
-pm2 restart vp-mkt
-
-# Deploy mới
-cd /opt/vp-marketing && git pull && npm install && pm2 restart vp-mkt
-```
+A feature enters active development only if it identifies the booking, renewal
+or vacant day it improves, the operator who needs it, the metric expected to
+move, and the condition under which it will be frozen or removed.

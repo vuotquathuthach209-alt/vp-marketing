@@ -4,7 +4,8 @@ services:
     container_name: marketing-auto
     restart: unless-stopped
     ports:
-      - "3000:3000"
+      # The app trusts one reverse proxy. Never expose its port directly.
+      - "127.0.0.1:3000:3000"
     env_file:
       - .env
     volumes:

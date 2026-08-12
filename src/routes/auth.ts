@@ -135,7 +135,10 @@ async function verifyOtaCredentials(email: string, password: string): Promise<Ot
 }
 
 router.post('/login', async (req, res) => {
-  const ip = (req.headers['x-forwarded-for'] as string || req.socket.remoteAddress || '').split(',')[0].trim();
+  // Express derives req.ip from the explicitly configured trusted proxy. Do
+  // not read X-Forwarded-For directly: a client reaching the app port could
+  // otherwise rotate that header and bypass the login limiter.
+  const ip = req.ip || req.socket.remoteAddress || '';
   if (!checkLoginRateLimit(ip)) {
     return res.status(429).json({ error: 'Qua nhieu lan dang nhap. Vui long doi 15 phut.' });
   }

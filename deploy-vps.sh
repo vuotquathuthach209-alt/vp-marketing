@@ -67,7 +67,7 @@ sleep 5
 if docker ps | grep -q marketing-auto; then
   echo ""
   echo "✅ Deploy thanh cong!"
-  echo "   App: http://$(hostname -I | awk '{print $1}'):3000"
+  echo "   App: use the configured HTTPS reverse-proxy hostname"
   echo "   Logs: docker logs -f marketing-auto"
   echo ""
   docker logs --tail 10 marketing-auto

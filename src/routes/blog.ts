@@ -24,6 +24,7 @@
 
 import { Router } from 'express';
 import { db, getSetting } from '../db';
+import { safeJsonLdScriptPayload, sanitizePublishedHtml } from '../services/safe-published-html';
 
 const router = Router();
 
@@ -104,7 +105,11 @@ function pageShell(opts: {
   bodyHtml: string;
   isArticle?: boolean;
 }): string {
-  const ld = (opts.jsonLd || []).map(j => `<script type="application/ld+json">${j}</script>`).join('\n');
+  const ld = (opts.jsonLd || [])
+    .map(safeJsonLdScriptPayload)
+    .filter((value): value is string => Boolean(value))
+    .map(value => `<script type="application/ld+json">${value}</script>`)
+    .join('\n');
   return `<!DOCTYPE html>
 <html lang="vi">
 <head>
@@ -271,7 +276,7 @@ router.get(['/', '/tin-tuc'], (req, res) => {
   res.set('Content-Type', 'text/html; charset=utf-8');
   res.set('Cache-Control', 'public, max-age=600'); // 10 min CDN/browser cache
   res.send(pageShell({
-    title: `Tin tức &amp; Cẩm nang du lịch | ${SITE_NAME}`,
+    title: `Tin tức & Cẩm nang du lịch | ${SITE_NAME}`,
     metaDesc: 'Kinh nghiệm du lịch, gợi ý khách sạn giá tốt, hành trình khắp Việt Nam từ Sonder.',
     canonical: SITE_URL + BLOG_BASE,
     jsonLd: [ld],
@@ -351,9 +356,9 @@ router.get('/tin-tuc/:slug', (req, res) => {
   body += `<h1>${esc(a.h1 || a.title)}</h1>`;
   body += `<div class="post-meta">Sonder Team · ${fmtDate(a.published_at || a.created_at)} · ${readMinutes(a.word_count)} phút đọc</div>`;
 
-  // body_html đã có cover + inline images inject sẵn từ article-cron (qua injectImagesIntoHtml).
-  // Đã sanitize ở article-publisher. Render trực tiếp.
-  body += `<div class="content">${a.body_html || ('<p>' + esc(a.body_md || '') + '</p>')}</div>`;
+  // Sanitize again at the public boundary. Historical DB rows and model output
+  // must never be trusted based on a previous publisher step.
+  body += `<div class="content">${a.body_html ? sanitizePublishedHtml(a.body_html) : ('<p>' + esc(a.body_md || '') + '</p>')}</div>`;
 
   // B2B partner: CTA banner đậm cuối bài
   if (isPartner) {

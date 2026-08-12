@@ -6,8 +6,14 @@ PMS. PMS remains the source of truth for inventory, price, holds, bookings,
 folios and payments.
 
 This repository is no longer developed as a generic all-in-one marketing
-suite. Legacy content, SEO, media and campaign modules remain in the source for
-safe transition, but they are frozen and hidden from the primary workflow.
+suite. Legacy content factories, automatic SEO publishing, media and campaign
+modules remain in the source for safe transition, but they are frozen and
+hidden from the primary workflow.
+
+Sonder Web SEO is deliberately preserved: the public website, published blog,
+robots/sitemaps and technical crawl health remain active. Occupancy Desk may
+monitor those first-party surfaces, but it does not scrape Google, fabricate
+rankings or auto-publish AI content.
 
 ## Supported Phase 0 flow
 
@@ -22,6 +28,11 @@ approved business channel
 
 AI may extract intent and draft language. It must never invent availability,
 price, discount or booking confirmation.
+
+Phase 1 also exposes a tenant-safe, no-secret inventory for seven official
+business channels and a read-only Sonder Web SEO health view. OAuth initiation
+is intentionally disabled until each provider app, callback and review process
+is implemented; the UI never creates a fake connected state.
 
 ## Local verification
 

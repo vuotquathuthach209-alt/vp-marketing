@@ -4,54 +4,120 @@ import path from 'node:path';
 import { test } from 'node:test';
 
 const projectRoot = path.resolve(process.cwd());
-const html = fs.readFileSync(path.join(projectRoot, 'src/public/index.html'), 'utf8');
-const appJs = fs.readFileSync(path.join(projectRoot, 'src/public/app.js'), 'utf8');
-const scheduler = fs.readFileSync(path.join(projectRoot, 'src/services/scheduler.ts'), 'utf8');
+const read = (file: string) => fs.readFileSync(path.join(projectRoot, file), 'utf8');
+const html = read('src/public/index.html');
+const appJs = read('src/public/app.js');
+const indexTs = read('src/index.ts');
+const scheduler = read('src/services/occupancy-scheduler.ts');
+const occupancyRoute = read('src/routes/occupancy.ts');
 
-test('Phase 0 sidebar exposes only the occupancy workflow and admin escape hatches', () => {
+test('Revenue Desk exposes exactly three outcome-oriented screens', () => {
   const nav = html.match(/<nav[^>]*id="sidebar-nav"[^>]*>([\s\S]*?)<\/nav>/)?.[1];
   assert.ok(nav, 'sidebar navigation must exist');
-
-  const tabs = Array.from(nav.matchAll(/data-tab="([^"]+)"/g), match => match[1]);
-  assert.deepEqual(tabs, ['occupancy', 'room-images', 'hotels', 'settings', 'dashboard']);
-
-  const adminStart = nav.indexOf('class="nav-admin hidden');
-  assert.ok(adminStart > 0, 'admin navigation must start hidden');
-  const primary = nav.slice(0, adminStart);
-  const admin = nav.slice(adminStart);
   assert.deepEqual(
-    Array.from(primary.matchAll(/data-tab="([^"]+)"/g), match => match[1]),
-    ['occupancy', 'room-images'],
+    Array.from(nav.matchAll(/data-tab="([^"]+)"/g), match => match[1]),
+    ['attention', 'opportunities', 'results'],
   );
-  assert.ok(admin.includes('data-tab="hotels"'));
-  assert.ok(admin.includes('data-tab="settings"'));
-  assert.ok(admin.includes('data-tab="dashboard"'));
+  assert.deepEqual(
+    Array.from(html.matchAll(/data-panel="([^"]+)"/g), match => match[1]),
+    ['attention', 'opportunities', 'results'],
+  );
 });
 
-test('focused mode freezes every legacy automation scheduler by default', () => {
-  assert.match(scheduler, /process\.env\.OCCUPANCY_DESK_MODE \|\| 'true'/);
-  assert.match(scheduler, /cron\.schedule\('\* \* \* \* \*', runOccupancyBridgeJobs\);/);
-  const guard = scheduler.indexOf("if (occupancyDeskMode)");
-  const legacyPosts = scheduler.indexOf('processDuePosts().catch', guard);
-  assert.ok(guard >= 0 && legacyPosts > guard);
-  assert.match(scheduler.slice(guard, legacyPosts), /return;/);
-});
-
-test('legacy panels remain available in source while Occupancy Desk is the default', () => {
-  for (const panel of ['dashboard', 'compose', 'analytics', 'otadb', 'settings']) {
-    assert.match(html, new RegExp(`data-panel="${panel}"`));
+test('legacy marketing surfaces and background polling are absent from the focused UI', () => {
+  const forbidden = [
+    'data-tab="settings"',
+    'data-tab="dashboard"',
+    'data-panel="seo"',
+    'data-panel="compose"',
+    'data-panel="room-images"',
+    '/training/',
+    '/news/',
+    '/zalo/',
+    '/auto-post/',
+    '/campaigns/',
+    '/api/api/',
+    'setInterval(',
+  ];
+  for (const marker of forbidden) {
+    assert.equal(`${html}\n${appJs}`.includes(marker), false, `legacy marker must be removed: ${marker}`);
   }
-  assert.match(html, /data-panel="occupancy"/);
-  assert.match(appJs, /switchTab\('occupancy'\)/);
 });
 
-test('Revenue Inbox loads only aggregate tenant-scoped outbox status', () => {
-  assert.match(appJs, /api\('\/occupancy\/outbox\/status'\)/);
-  assert.match(appJs, /\['queued', 'processing', 'sent', 'failed'\]/);
+test('the focused client calls only authentication, revenue, channel and SEO-health APIs', () => {
+  const apiCalls = Array.from(appJs.matchAll(/api\('([^']+)'/g), match => match[1]);
+  assert.deepEqual(
+    [...new Set(apiCalls)].sort(),
+    [
+      '/auth/login',
+      '/auth/logout',
+      '/auth/me',
+      '/channels/connections',
+      '/occupancy/outbox/deliver',
+      '/occupancy/outbox/status',
+      '/seo-web/status',
+    ],
+  );
+  assert.match(appJs, /new Set\(\['attention', 'opportunities', 'results'\]\)/);
+});
 
-  const panel = html.match(/<section data-panel="occupancy"[\s\S]*?<\/section>/)?.[0];
+test('results screen does not fabricate booking or revenue outcomes', () => {
+  const panel = html.match(/<section[^>]*data-panel="results"[\s\S]*?<\/section>/)?.[0];
   assert.ok(panel);
-  for (const piiField of ['guest_name', 'guest_phone', 'guest_email', 'message_excerpt']) {
-    assert.equal(panel.includes(piiField), false);
-  }
+  assert.match(panel, /Chưa nối/);
+  assert.match(panel, /Không hiển thị số liệu giả/);
+  assert.match(panel, /Room-night/);
+  assert.match(panel, /Doanh thu ròng/);
+});
+
+test('focused runtime mounts only core routes and never starts legacy automation', () => {
+  assert.match(indexTs, /process\.env\.OCCUPANCY_DESK_MODE \|\| 'true'/);
+  assert.equal(indexTs.includes("import { startScheduler }"), false);
+  assert.equal(indexTs.includes("import { startBot as startTelegramBot }"), false);
+  assert.match(indexTs, /app\.use\('\/api\/occupancy', occupancyRouter\)/);
+  assert.match(indexTs, /app\.use\('\/api\/channels', channelConnectionsRouter\)/);
+  assert.match(indexTs, /app\.use\('\/api\/seo-web', seoWebRouter\)/);
+  assert.match(indexTs, /if \(!occupancyDeskMode\) \{[\s\S]*app\.use\('\/api\/settings'/);
+  assert.match(indexTs, /if \(occupancyDeskMode\) \{[\s\S]*startOccupancyScheduler\(\)/);
+  assert.match(indexTs, /else \{[\s\S]*require\('\.\/services\/telegram'\)\.startBot\(\)/);
+});
+
+test('first-party Web SEO is visible as read-only health without reviving the content factory', () => {
+  assert.match(html, /id="seo-health-card"/);
+  assert.match(html, /SEO Website Sonder/);
+  assert.match(html, /Không tự sửa, không tự sinh bài, không scrape Google/);
+  assert.match(appJs, /state\.user\?\.role !== 'superadmin'/);
+  assert.equal(html.includes('data-panel="seo"'), false);
+  assert.equal(appJs.includes('/seo/cron'), false);
+  assert.equal(appJs.includes('/seo/articles'), false);
+});
+
+test('tenant data is cleared before a new session or logout can expose the shell', () => {
+  assert.match(appJs, /function resetDashboardData\(\)/);
+  assert.match(appJs, /function showApp\(\) \{\s*resetDashboardData\(\)/);
+  assert.match(appJs, /state\.user = null;\s*resetDashboardData\(\);\s*showLogin\(\)/);
+  assert.match(appJs, /state\.channels = \[\]/);
+  assert.match(appJs, /state\.seo = null/);
+});
+
+test('tenant status APIs are explicitly non-cacheable', () => {
+  assert.match(occupancyRoute, /router\.get\('\/outbox\/status',[\s\S]*Cache-Control', 'private, no-store'/);
+});
+
+test('PMS status only turns green for recent delivery evidence', () => {
+  assert.match(appJs, /const BRIDGE_RECENT_SUCCESS_MS = 24 \* 60 \* 60 \* 1000/);
+  assert.match(appJs, /successAge >= 0[\s\S]*successAge <= BRIDGE_RECENT_SUCCESS_MS/);
+  assert.match(appJs, /hasRecentSuccess[\s\S]*'ready'/);
+  assert.match(appJs, /PMS cần kiểm tra lại kết nối/);
+});
+
+test('focused scheduler keeps delivery, privacy, local backup and retention', () => {
+  assert.match(scheduler, /cron\.schedule\('\* \* \* \* \*'/);
+  assert.match(scheduler, /deliverSalesOutbox\(\)/);
+  assert.match(scheduler, /deliverPrivacyErasureOutbox\(\)/);
+  assert.match(scheduler, /await db\.backup\(rawPath\)/);
+  assert.match(scheduler, /pragma\('quick_check'/);
+  assert.match(scheduler, /scrubExpiredSalesOutbox\(\)/);
+  assert.equal(scheduler.includes('backup_webhook_url'), false);
+  assert.equal(scheduler.includes('./telegram'), false);
 });

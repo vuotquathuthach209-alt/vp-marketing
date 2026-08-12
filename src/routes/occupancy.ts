@@ -66,6 +66,7 @@ router.post('/leads', (req: AuthRequest, res) => {
 });
 
 router.get('/outbox/status', (req: AuthRequest, res) => {
+  res.setHeader('Cache-Control', 'private, no-store');
   res.json(getSalesOutboxStats(getHotelId(req)));
 });
 
