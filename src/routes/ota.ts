@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { authMiddleware } from '../middleware/auth';
+import { authMiddleware, superadminOnly } from '../middleware/auth';
 import {
   getOtaDbConfig,
   saveOtaDbConfig,
@@ -18,6 +18,7 @@ import {
 
 const router = Router();
 router.use(authMiddleware);
+router.use(superadminOnly);
 
 // ═══════════ CONFIG ═══════════
 

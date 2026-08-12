@@ -1,13 +1,21 @@
 {
   "name": "marketing-auto-travel",
   "version": "1.0.0",
-  "description": "Auto marketing platform for hospitality & travel - Facebook + AI content",
+  "description": "Sonder Occupancy Desk and tenant-safe revenue inbox for direct accommodation demand",
   "main": "dist/index.js",
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "build": "tsc",
+    "test": "npm run security:secrets && tsx --test tests/p0-runtime-guards.test.ts tests/sonder-sales-bridge.test.ts tests/sonder-erasure-bridge.test.ts tests/safe-remote-url.test.ts tests/security-config.test.ts tests/occupancy-ui.test.ts",
+    "security:secrets": "node scripts/scan-secrets.mjs",
+    "test:p0": "tsx --test tests/p0-runtime-guards.test.ts",
+    "test:sales": "tsx --test tests/sonder-sales-bridge.test.ts",
+    "test:erasure": "tsx --test tests/sonder-erasure-bridge.test.ts",
+    "test:ssrf": "tsx --test tests/safe-remote-url.test.ts",
+    "test:config": "tsx --test tests/security-config.test.ts",
+    "test:ui": "tsx --test tests/occupancy-ui.test.ts",
     "start": "node dist/index.js",
-    "postinstall": "mkdir -p data/media data/uploads"
+    "postinstall": "node -e \"const fs=require('fs'); for (const p of ['data/media','data/uploads']) fs.mkdirSync(p,{recursive:true})\""
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.32.1",

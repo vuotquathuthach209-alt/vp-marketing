@@ -15,11 +15,12 @@
  */
 
 import { Router } from 'express';
-import { authMiddleware, AuthRequest } from '../middleware/auth';
+import { authMiddleware, superadminOnly, AuthRequest } from '../middleware/auth';
 import { db } from '../db';
 
 const router = Router();
 router.use(authMiddleware);
+router.use(superadminOnly);
 
 /** GET upcoming plan */
 router.get('/plan', (req: AuthRequest, res) => {

@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { generateCaption, generateImagePrompt } from '../services/claude';
 import { generateVideo } from '../services/falai';
 import { generateImageSmart } from '../services/imagegen';
-import { authMiddleware, AuthRequest, getHotelId } from '../middleware/auth';
+import { authMiddleware, superadminOnly, AuthRequest, getHotelId } from '../middleware/auth';
 import { getCachedResponse, setCachedResponse, hashPrompt } from '../services/ai-cache';
 
 const router = Router();
@@ -31,7 +31,7 @@ router.post('/caption', async (req: AuthRequest, res) => {
 });
 
 // Gen ảnh từ prompt (hoặc từ caption → auto tạo prompt)
-router.post('/image', async (req, res) => {
+router.post('/image', superadminOnly, async (req, res) => {
   const { prompt, caption } = req.body;
   try {
     let finalPrompt = prompt;
@@ -47,7 +47,7 @@ router.post('/image', async (req, res) => {
 });
 
 // Gen video (chậm, ~1-3 phút)
-router.post('/video', async (req, res) => {
+router.post('/video', superadminOnly, async (req, res) => {
   const { prompt, caption, tier, imageMediaId } = req.body as {
     prompt?: string; caption?: string; tier?: 'standard' | 'pro' | 'veo3'; imageMediaId?: number;
   };

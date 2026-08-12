@@ -4,7 +4,7 @@ import sys, paramiko
 try: sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 except: pass
 
-HOST = "103.82.193.74"; USER = "root"; PASSWORD = "cCxEvKZ0J3Ee6NJG"
+HOST = "103.82.193.74"; USER = "root"; PASSWORD = "REDACTED_USE_VPS_PASSWORD_ENV"
 
 NODE = """
 const Database = require('better-sqlite3');

@@ -9,9 +9,13 @@ build/
 # Environment & secrets
 .env
 .env.local
-.env.*.local
+.env.*
+!.env.example
+!.env.*.example
 *.key
 *.pem
+*.secrets
+.secrets*
 
 # Database & runtime data
 data/
@@ -37,5 +41,7 @@ Thumbs.db
 
 # Claude local settings (có thể chứa secrets)
 .claude/
-CREDENTIALS.txt
+CREDENTIALS*.txt
+*-credentials
+.sonder-*-credentials
 .claude/memory.md

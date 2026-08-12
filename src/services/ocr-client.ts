@@ -11,9 +11,10 @@
 
 import fs from 'fs';
 import axios from 'axios';
+import { assertSafeRemoteHttpUrl, safeRemoteAgents } from './safe-remote-url';
 
 const OCR_URL = process.env.OCR_SERVICE_URL || 'http://127.0.0.1:8501';
-const OCR_TOKEN = process.env.OCR_SERVICE_TOKEN || 'dev-token-change-me';
+const OCR_TOKEN = process.env.OCR_SERVICE_TOKEN || '';
 const DEFAULT_TIMEOUT = 30_000;
 
 export interface OcrLine {
@@ -34,6 +35,17 @@ export interface OcrResult {
 
 /** Extract text from image buffer (JPEG/PNG). */
 export async function extractText(imageBuffer: Buffer, opts: { min_confidence?: number } = {}): Promise<OcrResult> {
+  if (!OCR_TOKEN) {
+    return {
+      ok: false,
+      lines: [],
+      raw_text: '',
+      width: 0,
+      height: 0,
+      latency_ms: 0,
+      error: 'OCR service is not configured',
+    };
+  }
   try {
     const base64 = imageBuffer.toString('base64');
     const resp = await axios.post(
@@ -69,36 +81,18 @@ export async function extractText(imageBuffer: Buffer, opts: { min_confidence?: 
 /** Extract from URL (fetch first, then OCR).
  *  v23: SSRF protection — block private IPs + non-http schemes.  */
 export async function extractFromUrl(url: string, opts: { min_confidence?: number } = {}): Promise<OcrResult> {
-  // v23: SSRF guard — reuse isSafeUrl from news-ingest
   try {
-    const { isSafeUrl } = require('./news-ingest');
-    const check = isSafeUrl(url);
-    if (!check.safe) {
-      console.warn(`[ocr] extractFromUrl blocked SSRF: ${check.reason} url=${url.slice(0, 80)}`);
-      return {
-        ok: false,
-        lines: [],
-        raw_text: '',
-        width: 0,
-        height: 0,
-        latency_ms: 0,
-        error: `url blocked: ${check.reason}`,
-      };
-    }
-  } catch (e: any) {
-    console.warn('[ocr] SSRF guard load fail:', e?.message);
-  }
-
-  try {
-    const resp = await axios.get<ArrayBuffer>(url, {
+    const safeUrl = await assertSafeRemoteHttpUrl(url);
+    const resp = await axios.get<ArrayBuffer>(safeUrl.toString(), {
       responseType: 'arraybuffer',
       timeout: 20_000,
       maxContentLength: 10 * 1024 * 1024,
-      // v23: also validate via redirect — axios default allows 5 redirects,
-      //      but we're already on safe host; disable redirects to avoid
-      //      redirect-to-private-IP bypass.
       maxRedirects: 0,
+      proxy: false,
+      ...safeRemoteAgents(),
     });
+    const contentType = String(resp.headers['content-type'] || '').toLowerCase();
+    if (!contentType.startsWith('image/')) throw new Error('remote URL did not return an image');
     return extractText(Buffer.from(resp.data), opts);
   } catch (e: any) {
     return {
@@ -108,7 +102,7 @@ export async function extractFromUrl(url: string, opts: { min_confidence?: numbe
       width: 0,
       height: 0,
       latency_ms: 0,
-      error: `fetch url fail: ${e?.message}`,
+      error: `fetch url blocked or failed: ${e?.message}`,
     };
   }
 }

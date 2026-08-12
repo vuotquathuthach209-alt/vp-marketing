@@ -13,8 +13,11 @@ import { listTemplates, getTemplate, upsertTemplate, deleteTemplate, renderTempl
 import { auditAllFacebookPages, getLatestFacebookAudit } from '../services/seo/channels/facebook';
 import { auditAllInstagram, getLatestInstagramAudit } from '../services/seo/channels/instagram';
 import { saveManualTiktokAudit, recommendHashtagsForHotel, getLaunchChecklist, TIKTOK_HASHTAG_LIBRARY } from '../services/seo/channels/tiktok';
+import { authMiddleware, superadminOnly } from '../middleware/auth';
 
 const router = Router();
+router.use(authMiddleware);
+router.use(superadminOnly);
 
 /* ───────── Overview ───────── */
 

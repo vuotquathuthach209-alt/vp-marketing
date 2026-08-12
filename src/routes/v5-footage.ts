@@ -19,6 +19,7 @@ import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
 import { db } from '../db';
+import { authMiddleware, superadminOnly } from '../middleware/auth';
 
 const FOOTAGE_DIR = process.env.V5_FOOTAGE_DIR || '/var/sonder-real-footage';
 
@@ -48,6 +49,8 @@ const upload = multer({
 });
 
 const router = Router();
+router.use(authMiddleware);
+router.use(superadminOnly);
 
 /** GET /admin/footage — list + filter */
 router.get('/', (req, res) => {

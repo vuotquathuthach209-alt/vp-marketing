@@ -8,7 +8,7 @@ except Exception:
 
 HOST = "103.82.193.74"
 USER = "root"
-PASSWORD = "cCxEvKZ0J3Ee6NJG"
+PASSWORD = "REDACTED_USE_VPS_PASSWORD_ENV"
 
 WATCHER = '''#!/bin/bash
 LOG=/var/log/sonder-mail-deploy.log
@@ -127,7 +127,7 @@ log "Production nginx active"
 
 log "=== mail.sondervn.com READY ==="
 log "Anh login: https://mail.sondervn.com (Authelia gate)"
-log "Then Listmonk: admin@sondervn.com / Sonder@Mail2026!"
+log "Then Listmonk: admin@sondervn.com / REDACTED_USE_LISTMONK_ADMIN_PASSWORD_ENV"
 
 # Self-disable
 crontab -l 2>/dev/null | grep -v "sonder-mail-watcher" | crontab -

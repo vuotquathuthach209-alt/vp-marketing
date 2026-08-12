@@ -22,7 +22,7 @@ except Exception:
 
 HOST = "103.82.193.74"
 USER = "root"
-PASSWORD = "cCxEvKZ0J3Ee6NJG"
+PASSWORD = "REDACTED_USE_VPS_PASSWORD_ENV"
 
 # Generate strong secrets
 JWT_SECRET = secrets.token_urlsafe(48)
@@ -152,7 +152,7 @@ users:
   admin:
     disabled: false
     displayname: 'Sonder Admin'
-    # Password: Sonder@2026SSO! (will be hashed below by deploy script)
+    # Password: REDACTED_USE_ADMIN_PASSWORD_ENVSSO! (will be hashed below by deploy script)
     password: '$argon2id$v=19$m=65536,t=3,p=4$PLACEHOLDER$PLACEHOLDER'
     email: admin@sondervn.com
     groups:
@@ -290,10 +290,10 @@ _, o, _ = client.exec_command(
 print(o.read().decode("utf-8")[-1500:])
 
 # Step 4: Wait + hash password + update users_database.yml
-print("\n>>> Step 4: Hash password Sonder@2026SSO! and update users_database.yml")
+print("\n>>> Step 4: Hash password REDACTED_USE_ADMIN_PASSWORD_ENVSSO! and update users_database.yml")
 _, o, _ = client.exec_command(
     "sleep 8 && docker compose -f /opt/authelia/docker-compose.yml exec -T authelia "
-    "authelia crypto hash generate argon2 --password 'Sonder@2026SSO!' 2>&1 | tail -3",
+    "authelia crypto hash generate argon2 --password 'REDACTED_USE_ADMIN_PASSWORD_ENVSSO!' 2>&1 | tail -3",
     timeout=30)
 hash_output = o.read().decode("utf-8")
 print(hash_output)
@@ -341,7 +341,7 @@ CREDS = f"""# Sonder Authelia SSO — Credentials
 URL=https://auth.sondervn.com
 USERNAME=admin
 EMAIL=admin@sondervn.com
-PASSWORD=Sonder@2026SSO!
+PASSWORD=REDACTED_USE_ADMIN_PASSWORD_ENVSSO!
 
 # === First login: setup TOTP 2FA ===
 # After first login, Authelia will prompt to scan QR code with
@@ -365,7 +365,7 @@ print("AUTHELIA DEPLOYED")
 print("=" * 60)
 print("Internal URL: http://127.0.0.1:9091 (localhost only)")
 print("Public URL: https://auth.sondervn.com (CHỜ DNS + nginx)")
-print("Login: admin@sondervn.com / Sonder@2026SSO!")
+print("Login: admin@sondervn.com / REDACTED_USE_ADMIN_PASSWORD_ENVSSO!")
 print()
 print("NEXT:")
 print("1. Anh add DNS A record: auth.sondervn.com → 103.82.193.74")

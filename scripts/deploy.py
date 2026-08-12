@@ -5,7 +5,7 @@ sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding="utf-8", errors="repla
 
 HOST = "103.82.193.74"
 USER = "root"
-PASS = "cCxEvKZ0J3Ee6NJG"
+PASS = "REDACTED_USE_VPS_PASSWORD_ENV"
 
 CMDS = [
     "cd /opt/vp-marketing && git pull",

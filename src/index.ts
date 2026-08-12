@@ -1,7 +1,7 @@
 import express from 'express';
 import cookieParser from 'cookie-parser';
 import path from 'path';
-import { config } from './config';
+import { assertSecureRuntimeConfig, config } from './config';
 import './db'; // init DB
 import { startScheduler } from './services/scheduler';
 import { startBot as startTelegramBot } from './services/telegram';
@@ -26,8 +26,12 @@ import domainDataRouter from './routes/domain-data';
 import seoRouter from './routes/seo';
 import careRouter from './routes/care';
 import copyrightRouter from './routes/copyright';
+import occupancyRouter from './routes/occupancy';
 import './services/ota-readonly-guard'; // self-test fires on boot (fail-fast if guard broken)
 import rateLimit from 'express-rate-limit';
+import { isSalesBridgeConfigured } from './services/sonder-sales-bridge';
+
+assertSecureRuntimeConfig();
 
 const app = express();
 
@@ -79,7 +83,19 @@ app.use(express.static(path.join(__dirname, '..', 'src', 'public')));
 
 // Public media (room images, uploaded photos) — no auth, FB/clients fetch directly
 import { config as _cfg } from './config';
-app.use('/media', express.static(_cfg.mediaDir, {
+const PUBLIC_MEDIA_EXTENSIONS = new Set([
+  '.jpg', '.jpeg', '.png', '.webp', '.gif', '.avif', '.mp4', '.webm', '.mov', '.mp3', '.m4a', '.wav',
+]);
+app.use('/media', (req, res, next) => {
+  let extension = '';
+  try { extension = path.extname(decodeURIComponent(req.path)).toLowerCase(); }
+  catch { return res.status(400).end(); }
+  if (!PUBLIC_MEDIA_EXTENSIONS.has(extension)) return res.status(404).end();
+  // Defense in depth for legacy files written before upload validation existed.
+  res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+  res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+  next();
+}, express.static(_cfg.mediaDir, {
   maxAge: '30d',
   fallthrough: false,
 }));
@@ -108,6 +124,7 @@ app.use('/api/care', require('./middleware/auth').authMiddleware, careRouter);
 app.use('/admin/care', require('./middleware/auth').authMiddleware, careRouter);
 app.use('/api/copyright', require('./middleware/auth').authMiddleware, copyrightRouter);
 app.use('/admin/copyright', require('./middleware/auth').authMiddleware, copyrightRouter);
+app.use('/api/occupancy', occupancyRouter);
 app.use('/api/publish-log', require('./middleware/auth').authMiddleware, require('./routes/publish-log').default);
 app.use('/admin/publish-log', require('./middleware/auth').authMiddleware, require('./routes/publish-log').default);
 app.use('/api/data-deletion', dataDeletionRouter);
@@ -120,7 +137,16 @@ app.use('/blog', require('./routes/blog').default);
 app.use('/admin/footage', require('./routes/v5-footage').default);
 app.use('/admin/v5t', require('./routes/v5t-admin').default);
 
-app.get('/api/health', (req, res) => res.json({ ok: true, time: Date.now() }));
+app.get('/api/health', (_req, res) => {
+  const bridgeRequired = String(process.env.SALES_BRIDGE_REQUIRED || '').toLowerCase() === 'true';
+  const bridgeConfigured = isSalesBridgeConfigured();
+  const ok = !bridgeRequired || bridgeConfigured;
+  res.status(ok ? 200 : 503).json({
+    ok,
+    time: Date.now(),
+    sales_bridge: { required: bridgeRequired, configured: bridgeConfigured },
+  });
+});
 
 // Public: industries list (for signup page)
 app.get('/api/public/industries', (_req, res) => {

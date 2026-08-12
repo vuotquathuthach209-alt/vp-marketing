@@ -6,7 +6,7 @@ except: pass
 
 c = paramiko.SSHClient()
 c.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-c.connect("103.82.193.74", username="root", password="cCxEvKZ0J3Ee6NJG", timeout=15)
+c.connect("103.82.193.74", username="root", password="REDACTED_USE_VPS_PASSWORD_ENV", timeout=15)
 _, o, _ = c.exec_command(
     "sqlite3 /opt/vp-marketing/data/db.sqlite "
     "\"SELECT key, length(value), substr(value,1,50) FROM settings "

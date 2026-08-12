@@ -5,7 +5,7 @@ except: pass
 
 c = paramiko.SSHClient()
 c.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-c.connect("103.82.193.74", username="root", password="cCxEvKZ0J3Ee6NJG", timeout=30)
+c.connect("103.82.193.74", username="root", password="REDACTED_USE_VPS_PASSWORD_ENV", timeout=30)
 
 
 def node(script, label, timeout=60):

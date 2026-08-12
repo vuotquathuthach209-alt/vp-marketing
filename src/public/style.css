@@ -1,5 +1,5 @@
 /* ═══════════════════════════════════════════════════════════════════
-   VP Marketing — Design System v2 (professional)
+   Sonder Occupancy Desk — Design System
    ═══════════════════════════════════════════════════════════════════ */
 
 :root {
@@ -64,7 +64,7 @@ aside h1 {
   padding: 8px 8px 4px 8px;
 }
 aside h1::after {
-  content: 'Growth Platform';
+  content: 'Occupancy Desk';
   display: block;
   font-size: 10px; font-weight: 500;
   color: #64748b; letter-spacing: 0.1em; text-transform: uppercase;
@@ -299,6 +299,19 @@ table tbody tr + tr td { border-top: 1px solid var(--ink-100); }
   background: #10b981; box-shadow: 0 0 8px #10b981;
   animation: pulse 2s infinite;
 }
+.trust-chip.is-warn {
+  color: #92400e; background: #fef3c7; border-color: #fde68a;
+}
+.trust-chip.is-warn::before {
+  background: #f59e0b; box-shadow: 0 0 8px #f59e0b;
+}
+.trust-chip.is-error {
+  color: #991b1b; background: #fee2e2; border-color: #fecaca;
+}
+.trust-chip.is-error::before {
+  background: #ef4444; box-shadow: 0 0 8px #ef4444;
+  animation: none;
+}
 @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.5; } }
 
 /* ── Mobile responsive (Sprint 6) ─────────────────────────── */
@@ -372,7 +385,7 @@ table tbody tr + tr td { border-top: 1px solid var(--ink-100); }
   margin: 0 !important; padding: 0 !important;
 }
 .brand-logo h1::after {
-  content: 'Growth Platform';
+  content: 'Occupancy Desk';
   display: block;
   font-size: 9px; font-weight: 600;
   color: #64748b; letter-spacing: 0.14em; text-transform: uppercase;

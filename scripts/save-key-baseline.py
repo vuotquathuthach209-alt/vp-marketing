@@ -2,9 +2,9 @@
 import paramiko, sys, io
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
 sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding="utf-8", errors="replace")
-HOST = "103.82.193.74"; USER = "root"; PASS = "cCxEvKZ0J3Ee6NJG"
+HOST = "103.82.193.74"; USER = "root"; PASS = "REDACTED_USE_VPS_PASSWORD_ENV"
 
-NEW_KEY = "AIzaSyBVoBxEoP3-UYoCBGJanOCYqeud15Waiu0"
+NEW_KEY = "REDACTED_USE_GOOGLE_API_KEY_ENV"
 
 SCRIPT = rf"""
 cat > /tmp/baseline2.js <<'EOF'

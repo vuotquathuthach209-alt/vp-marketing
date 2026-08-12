@@ -3,11 +3,12 @@
  */
 
 import { Router } from 'express';
-import { authMiddleware, AuthRequest } from '../middleware/auth';
+import { authMiddleware, superadminOnly, AuthRequest } from '../middleware/auth';
 import { runRetentionCleanup, getDbStats, forgetSender, DEFAULT_POLICY } from '../services/retention-cleanup';
 
 const router = Router();
 router.use(authMiddleware);
+router.use(superadminOnly);
 
 /** GET /stats — DB table sizes + row counts */
 router.get('/stats', (_req: AuthRequest, res) => {

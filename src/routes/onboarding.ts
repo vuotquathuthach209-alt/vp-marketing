@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { db, getSetting, setSetting } from '../db';
-import { authMiddleware, AuthRequest, getHotelId } from '../middleware/auth';
+import { authMiddleware, superadminOnly, AuthRequest, getHotelId } from '../middleware/auth';
 import { verifyPageToken } from '../services/facebook';
 import { autoGenWikiFromOta } from '../services/ota-sync';
 import { autoWikiFromUrl } from '../services/auto-wiki';
@@ -13,6 +13,10 @@ import { config } from '../config';
 
 const router = Router();
 router.use(authMiddleware);
+// Phase 0 containment: legacy onboarding can activate tenants and fetch remote
+// media. Only approved Sonder provisioning may call it until those flows are
+// redesigned tenant-by-tenant.
+router.use(superadminOnly);
 
 /**
  * Phase 3 — Hotel Onboarding Wizard

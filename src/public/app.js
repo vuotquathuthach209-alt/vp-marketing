@@ -39,11 +39,11 @@ function showLogin() {
 function showApp() {
   document.getElementById('login-view').classList.add('hidden');
   document.getElementById('app-view').classList.remove('hidden');
-  loadPages();
-  switchTab('dashboard');
+  const isAdmin = currentUser.role === 'superadmin';
+  if (isAdmin) loadPages().catch(() => {});
+  switchTab('occupancy');
 
   // Show/hide admin-only elements
-  const isAdmin = currentUser.role === 'superadmin';
   document.querySelectorAll('.admin-only, .nav-admin').forEach(el => {
     el.classList.toggle('hidden', !isAdmin);
   });
@@ -51,10 +51,12 @@ function showApp() {
   // Topbar user + plan
   const ub = document.getElementById('topbar-user');
   if (ub) ub.textContent = (isAdmin ? '👑 Admin' : '🏨 ') + (currentUser.email || '');
-  api('/settings/profile').then(p => {
-    const pb = document.getElementById('topbar-plan');
-    if (pb && p?.plan) { pb.textContent = String(p.plan).toUpperCase(); pb.classList.remove('hidden'); }
-  }).catch(()=>{});
+  if (isAdmin) {
+    api('/settings/profile').then(p => {
+      const pb = document.getElementById('topbar-plan');
+      if (pb && p?.plan) { pb.textContent = String(p.plan).toUpperCase(); pb.classList.remove('hidden'); }
+    }).catch(()=>{});
+  }
 }
 
 // Login tab switcher
@@ -109,6 +111,7 @@ function switchTab(tab) {
   document.querySelectorAll('.panel').forEach((p) => {
     p.classList.toggle('hidden', p.dataset.panel !== tab);
   });
+  if (tab === 'occupancy') loadOccupancyStatus();
   if (tab === 'dashboard') { loadDashboard(); loadStatusBanner && loadStatusBanner(); }
   if (tab === 'posts') loadPosts();
   if (tab === 'media') loadMedia();
@@ -170,6 +173,91 @@ function switchTab(tab) {
 document.querySelectorAll('.nav-btn').forEach((b) => {
   b.addEventListener('click', () => switchTab(b.dataset.tab));
 });
+
+// ====== Occupancy Desk / Revenue Inbox (Phase 0) ======
+// This surface intentionally renders aggregate tenant-scoped outbox counts only.
+function setOccupancyCount(status, value) {
+  const el = document.getElementById(`occupancy-count-${status}`);
+  if (!el) return;
+  const parsed = Number(value);
+  el.textContent = Number.isFinite(parsed) && parsed >= 0 ? String(Math.trunc(parsed)) : '0';
+}
+
+function setOccupancyBridgeState(state, detail) {
+  const label = document.getElementById('occupancy-bridge-label');
+  const dot = document.getElementById('occupancy-bridge-dot');
+  const detailEl = document.getElementById('occupancy-bridge-detail');
+  const topbar = document.getElementById('topbar-bridge');
+  const states = {
+    ready: {
+      label: 'Sẵn sàng',
+      topbar: 'Kết nối PMS sẵn sàng',
+      pill: 'pill-ok',
+      dot: 'bg-emerald-500',
+      topbarClass: 'is-ok',
+    },
+    unavailable: {
+      label: 'Chưa cấu hình',
+      topbar: 'Bridge PMS chưa cấu hình',
+      pill: 'pill-warn',
+      dot: 'bg-amber-500',
+      topbarClass: 'is-warn',
+    },
+    error: {
+      label: 'Không tải được',
+      topbar: 'Không đọc được trạng thái PMS',
+      pill: 'pill-err',
+      dot: 'bg-rose-500',
+      topbarClass: 'is-error',
+    },
+  };
+  const view = states[state] || states.error;
+  if (label) {
+    label.textContent = view.label;
+    label.classList.remove('pill-ok', 'pill-warn', 'pill-err', 'pill-info');
+    label.classList.add(view.pill);
+  }
+  if (dot) {
+    dot.classList.remove('bg-slate-300', 'bg-emerald-500', 'bg-amber-500', 'bg-rose-500');
+    dot.classList.add(view.dot);
+  }
+  if (detailEl) detailEl.textContent = detail;
+  if (topbar) {
+    topbar.textContent = view.topbar;
+    topbar.classList.remove('is-ok', 'is-warn', 'is-error');
+    topbar.classList.add(view.topbarClass);
+  }
+}
+
+async function loadOccupancyStatus() {
+  const refresh = document.getElementById('occupancy-refresh');
+  if (refresh) refresh.disabled = true;
+  try {
+    const status = await api('/occupancy/outbox/status');
+    const counts = status?.counts || {};
+    ['queued', 'processing', 'sent', 'failed'].forEach(key => setOccupancyCount(key, counts[key]));
+    setOccupancyBridgeState(
+      status?.configured ? 'ready' : 'unavailable',
+      status?.configured
+        ? 'Sự kiện của cơ sở hiện tại được ký và chuyển qua outbox tenant-safe.'
+        : 'Cần quản trị viên cấu hình kết nối PMS trước khi tiếp nhận lead.',
+    );
+    const updatedAt = document.getElementById('occupancy-updated-at');
+    if (updatedAt) updatedAt.textContent = new Intl.DateTimeFormat('vi-VN', {
+      hour: '2-digit', minute: '2-digit', second: '2-digit',
+    }).format(new Date());
+  } catch (error) {
+    ['queued', 'processing', 'sent', 'failed'].forEach(key => {
+      const el = document.getElementById(`occupancy-count-${key}`);
+      if (el) el.textContent = '—';
+    });
+    setOccupancyBridgeState('error', error?.message || 'Không thể tải trạng thái bridge.');
+  } finally {
+    if (refresh) refresh.disabled = false;
+  }
+}
+
+document.getElementById('occupancy-refresh')?.addEventListener('click', loadOccupancyStatus);
 
 // ══════════════════════════════════════════════════
 // v24 Sidebar IA — collapsible groups + localStorage persist
@@ -3680,16 +3768,16 @@ async function loadRoomImages() {
     }
     list.innerHTML = images.map(img => `
       <div class="border rounded overflow-hidden bg-slate-50">
-        <img src="${img.image_url}" alt="${img.room_type_name}" class="w-full h-40 object-cover" onerror="this.style.background='#ddd';this.alt='Loi tai anh'" />
+        <img src="${escapeHtml(img.image_url)}" alt="${escapeHtml(img.room_type_name)}" class="w-full h-40 object-cover" onerror="this.style.background='#ddd';this.alt='Loi tai anh'" />
         <div class="p-2">
-          <div class="text-sm font-medium truncate">${img.room_type_name}</div>
-          ${img.caption ? `<div class="text-xs text-slate-500 truncate">${img.caption}</div>` : ''}
-          <button onclick="deleteRoomImage(${img.id})" class="mt-1 text-xs text-red-600 hover:underline">Xoa</button>
+          <div class="text-sm font-medium truncate">${escapeHtml(img.room_type_name)}</div>
+          ${img.caption ? `<div class="text-xs text-slate-500 truncate">${escapeHtml(img.caption)}</div>` : ''}
+          <button onclick="deleteRoomImage(${Number(img.id) || 0})" class="mt-1 text-xs text-red-600 hover:underline">Xoa</button>
         </div>
       </div>
     `).join('');
   } catch (e) {
-    document.getElementById('room-images-list').innerHTML = `<p class="text-red-500 col-span-full">Loi: ${e.message}</p>`;
+    document.getElementById('room-images-list').innerHTML = `<p class="text-red-500 col-span-full">Loi: ${escapeHtml(e.message)}</p>`;
   }
 }
 

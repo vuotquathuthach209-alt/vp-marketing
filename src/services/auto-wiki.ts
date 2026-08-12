@@ -8,6 +8,7 @@
 import axios from 'axios';
 import { db } from '../db';
 import { generate } from './router';
+import { assertSafeRemoteHttpUrl, safeRemoteAgents } from './safe-remote-url';
 
 const MAX_HTML_CHARS = 80_000;
 const MAX_CONTEXT_CHARS = 30_000;
@@ -29,11 +30,20 @@ function stripHtml(html: string): string {
 }
 
 async function fetchSite(url: string): Promise<string> {
-  const r = await axios.get(url, {
+  const safeUrl = await assertSafeRemoteHttpUrl(url);
+  const r = await axios.get(safeUrl.toString(), {
     timeout: 20000,
     maxContentLength: 10 * 1024 * 1024,
+    maxRedirects: 0,
+    proxy: false,
+    validateStatus: (status) => status >= 200 && status < 300,
+    ...safeRemoteAgents(),
     headers: { 'User-Agent': 'Mozilla/5.0 (compatible; VPMKT-AutoWiki/1.0)' },
   });
+  const contentType = String(r.headers['content-type'] || '').toLowerCase();
+  if (!contentType.includes('text/html') && !contentType.includes('text/plain')) {
+    throw new Error('website URL did not return HTML');
+  }
   const html = (r.data || '').toString().slice(0, MAX_HTML_CHARS);
   return stripHtml(html).slice(0, MAX_CONTEXT_CHARS);
 }

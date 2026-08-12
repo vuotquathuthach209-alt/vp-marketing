@@ -40,7 +40,7 @@ logging.basicConfig(
 log = logging.getLogger("ocr")
 
 # Config
-SHARED_TOKEN = os.environ.get("OCR_SHARED_TOKEN", "dev-token-change-me")
+SHARED_TOKEN = os.environ.get("OCR_SHARED_TOKEN", "")
 MAX_IMAGE_SIZE_MB = 10
 
 # ═══════════════════════════════════════════════════════════
@@ -89,7 +89,7 @@ async def auth_middleware(request: Request, call_next):
     if not auth.startswith("Bearer "):
         return HTTPException(status_code=401, detail="missing token").__dict__ and {"error": "unauthorized"}
     token = auth[7:]
-    if token != SHARED_TOKEN:
+    if not SHARED_TOKEN or token != SHARED_TOKEN:
         return HTTPException(status_code=401, detail="bad token").__dict__
     return await call_next(request)
 

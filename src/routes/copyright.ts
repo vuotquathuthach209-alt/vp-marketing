@@ -18,8 +18,11 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { db } from '../db';
 import { assessImage, addToTakedownBlacklist, computePHash } from '../services/copyright/verifier';
+import { authMiddleware, superadminOnly } from '../middleware/auth';
 
 const router = Router();
+router.use(authMiddleware);
+router.use(superadminOnly);
 
 /* ───────── Overview ───────── */
 

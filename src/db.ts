@@ -1198,26 +1198,6 @@ safeAddColumn('mkt_hotels', 'ota_hotel_id', 'INTEGER');
 // v6 Sprint 3: Memory recall — embed user messages for semantic search
 safeAddColumn('conversation_memory', 'embedding', 'BLOB');
 
-// v7.1: property_type (apartment | homestay | hotel | resort | villa | guesthouse)
-safeAddColumn('hotel_profile', 'property_type', 'TEXT');
-// v7.2: rental_type (per_night | per_hour | per_month | mixed)
-safeAddColumn('hotel_profile', 'rental_type', 'TEXT', `'per_night'`);
-
-// v7.3: Sonder Business structure
-safeAddColumn('hotel_profile', 'product_group', 'TEXT'); // 'short_stay' | 'long_term_apartment'
-safeAddColumn('hotel_profile', 'scraped_data', 'TEXT');  // JSON blob for extra SSR fields
-// Apartment-specific fields
-safeAddColumn('hotel_profile', 'monthly_price_from', 'INTEGER');
-safeAddColumn('hotel_profile', 'monthly_price_to', 'INTEGER');
-safeAddColumn('hotel_profile', 'min_stay_months', 'INTEGER');
-safeAddColumn('hotel_profile', 'deposit_months', 'INTEGER');
-safeAddColumn('hotel_profile', 'utilities_included', 'INTEGER');
-safeAddColumn('hotel_profile', 'full_kitchen', 'INTEGER');
-safeAddColumn('hotel_profile', 'washing_machine', 'INTEGER');
-// Scraper freshness tracking
-safeAddColumn('hotel_profile', 'scraped_at', 'INTEGER');
-safeAddColumn('hotel_profile', 'data_source', 'TEXT'); // 'scraper' | 'api' | 'manual'
-
 // v8: Smart Intent Training Pipeline (Q&A cache + human review + feedback loop)
 db.exec(`
 CREATE TABLE IF NOT EXISTS qa_training_cache (
@@ -1502,6 +1482,22 @@ CREATE TABLE IF NOT EXISTS etl_hotel_failures (
   created_at INTEGER NOT NULL
 );
 `);
+
+// These migrations must run after the v7 hotel_profile base table above is
+// created. Running them earlier made a clean install silently miss CHDV fields.
+safeAddColumn('hotel_profile', 'property_type', 'TEXT');
+safeAddColumn('hotel_profile', 'rental_type', 'TEXT', `'per_night'`);
+safeAddColumn('hotel_profile', 'product_group', 'TEXT');
+safeAddColumn('hotel_profile', 'scraped_data', 'TEXT');
+safeAddColumn('hotel_profile', 'monthly_price_from', 'INTEGER');
+safeAddColumn('hotel_profile', 'monthly_price_to', 'INTEGER');
+safeAddColumn('hotel_profile', 'min_stay_months', 'INTEGER');
+safeAddColumn('hotel_profile', 'deposit_months', 'INTEGER');
+safeAddColumn('hotel_profile', 'utilities_included', 'INTEGER');
+safeAddColumn('hotel_profile', 'full_kitchen', 'INTEGER');
+safeAddColumn('hotel_profile', 'washing_machine', 'INTEGER');
+safeAddColumn('hotel_profile', 'scraped_at', 'INTEGER');
+safeAddColumn('hotel_profile', 'data_source', 'TEXT');
 
 // ═══════════════════════════════════════════════════════════════════
 // v10 Đợt 1: Unified Hotel Bot Context View
@@ -2391,6 +2387,10 @@ console.log('[db] V3 anthology tables ready (characters, locations, values, logo
 
 // Extend story_episodes for anthology metadata
 try {
+  const storyEpisodesExists = db.prepare(
+    `SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'story_episodes'`,
+  ).get();
+  if (storyEpisodesExists) {
   const cols = (db.prepare(`SELECT name FROM pragma_table_info('story_episodes')`).all() as any[]).map((r: any) => r.name);
   if (!cols.includes('character_ids')) db.exec(`ALTER TABLE story_episodes ADD COLUMN character_ids TEXT`);
   if (!cols.includes('location_id')) db.exec(`ALTER TABLE story_episodes ADD COLUMN location_id INTEGER`);
@@ -2413,6 +2413,7 @@ try {
   if (!cols.includes('yt_video_id')) db.exec(`ALTER TABLE story_episodes ADD COLUMN yt_video_id TEXT`);
   // V3.3 — idempotency cho postPublishBookkeeping (prevent dup facts on re-publish)
   if (!cols.includes('bookkept_at')) db.exec(`ALTER TABLE story_episodes ADD COLUMN bookkept_at INTEGER`);
+  }
 } catch (e: any) { console.warn('[db] V3 alter story_episodes:', e?.message); }
 
 // ═══════════════════════════════════════════════════════════

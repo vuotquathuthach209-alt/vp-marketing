@@ -5,7 +5,7 @@
 
 import { Router } from 'express';
 import { db } from '../db';
-import { authMiddleware, AuthRequest, getHotelId } from '../middleware/auth';
+import { authMiddleware, AuthRequest, getHotelId, superadminOnly } from '../middleware/auth';
 import { calculatePrice, describeApplicableRules } from '../services/pricing-calculator';
 import { getPoliciesByType, getAllPoliciesDisplay } from '../services/policy-lookup';
 import { validatePromoCode, getActivePromotions } from '../services/promotion-service';
@@ -17,7 +17,7 @@ router.use(authMiddleware);
 /* ═══════════════════════════════════════════
    SEED
    ═══════════════════════════════════════════ */
-router.post('/seed', (_req: AuthRequest, res) => {
+router.post('/seed', superadminOnly, (_req: AuthRequest, res) => {
   try {
     const result = seedSonderDomainData();
     res.json({ ok: true, ...result });
@@ -54,6 +54,9 @@ router.post('/policies', (req: AuthRequest, res) => {
   try {
     const hotelId = getHotelId(req);
     const { policy_type, rule_name, conditions, effect, description, priority, global } = req.body || {};
+    if (global && req.user?.role !== 'superadmin') {
+      return res.status(403).json({ error: 'Chi superadmin duoc tao chinh sach toan he thong' });
+    }
     if (!policy_type || !rule_name) {
       return res.status(400).json({ error: 'policy_type + rule_name required' });
     }
@@ -78,7 +81,9 @@ router.put('/policies/:id', (req: AuthRequest, res) => {
   try {
     const hotelId = getHotelId(req);
     const id = parseInt(String(req.params.id), 10);
-    const owns = db.prepare(`SELECT id FROM hotel_policy_rules WHERE id = ? AND (hotel_id = ? OR hotel_id = 0)`).get(id, hotelId);
+    const owns = req.user?.role === 'superadmin'
+      ? db.prepare(`SELECT id FROM hotel_policy_rules WHERE id = ? AND (hotel_id = ? OR hotel_id = 0)`).get(id, hotelId)
+      : db.prepare(`SELECT id FROM hotel_policy_rules WHERE id = ? AND hotel_id = ?`).get(id, hotelId);
     if (!owns) return res.status(404).json({ error: 'not found' });
     const { conditions, effect, description, priority, active } = req.body || {};
     const now = Date.now();
@@ -135,6 +140,9 @@ router.post('/pricing-rules', (req: AuthRequest, res) => {
   try {
     const hotelId = getHotelId(req);
     const b = req.body || {};
+    if (b.global && req.user?.role !== 'superadmin') {
+      return res.status(403).json({ error: 'Chi superadmin duoc tao quy tac gia toan he thong' });
+    }
     if (!b.rule_type || !b.rule_name || !b.modifier_type || b.modifier_value === undefined) {
       return res.status(400).json({ error: 'rule_type + rule_name + modifier_type + modifier_value required' });
     }
@@ -189,6 +197,9 @@ router.post('/promotions', (req: AuthRequest, res) => {
   try {
     const hotelId = getHotelId(req);
     const b = req.body || {};
+    if (b.global && req.user?.role !== 'superadmin') {
+      return res.status(403).json({ error: 'Chi superadmin duoc tao khuyen mai toan he thong' });
+    }
     if (!b.code || !b.name || !b.discount_type || b.discount_value === undefined) {
       return res.status(400).json({ error: 'code + name + discount_type + discount_value required' });
     }
@@ -232,7 +243,9 @@ router.put('/promotions/:id', (req: AuthRequest, res) => {
   try {
     const hotelId = getHotelId(req);
     const id = parseInt(String(req.params.id), 10);
-    const owns = db.prepare(`SELECT id FROM promotions WHERE id = ? AND (hotel_id = ? OR hotel_id = 0)`).get(id, hotelId);
+    const owns = req.user?.role === 'superadmin'
+      ? db.prepare(`SELECT id FROM promotions WHERE id = ? AND (hotel_id = ? OR hotel_id = 0)`).get(id, hotelId)
+      : db.prepare(`SELECT id FROM promotions WHERE id = ? AND hotel_id = ?`).get(id, hotelId);
     if (!owns) return res.status(404).json({ error: 'not found' });
     const b = req.body || {};
     const now = Date.now();

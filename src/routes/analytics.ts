@@ -1,11 +1,12 @@
 import { Router } from 'express';
-import { authMiddleware } from '../middleware/auth';
+import { authMiddleware, superadminOnly } from '../middleware/auth';
 import { pullMetrics, getLatestMetrics, getOverview, getBestPostingTime, getDailyTrend } from '../services/analytics';
 import { createExperiment, listExperiments, decidePendingWinners } from '../services/abtest';
 import { getCostOverview } from '../services/costtrack';
 
 const router = Router();
 router.use(authMiddleware);
+router.use(superadminOnly);
 
 // Dashboard overview
 router.get('/overview', (req, res) => {

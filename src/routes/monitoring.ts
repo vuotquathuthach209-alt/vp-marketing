@@ -160,7 +160,7 @@ router.get('/errors', (req: AuthRequest, res) => {
 // /learning endpoints REMOVED in pivot 2026-05-11 (learning.ts deleted — was Q-A cache for chat).
 
 // Weekly report — preview + manual send
-router.get('/weekly-report', (_req, res) => {
+router.get('/weekly-report', superadminOnly, (_req, res) => {
   try {
     const stats = computeWeekStats();
     res.json({ stats, preview: formatReport(stats) });
@@ -169,7 +169,7 @@ router.get('/weekly-report', (_req, res) => {
   }
 });
 
-router.post('/weekly-report/send', async (_req, res) => {
+router.post('/weekly-report/send', superadminOnly, async (_req, res) => {
   try {
     await sendWeeklyReport();
     res.json({ ok: true });

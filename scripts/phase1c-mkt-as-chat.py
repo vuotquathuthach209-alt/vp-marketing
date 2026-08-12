@@ -17,7 +17,7 @@ except Exception:
 
 HOST = "103.82.193.74"
 USER = "root"
-PASSWORD = "cCxEvKZ0J3Ee6NJG"
+PASSWORD = "REDACTED_USE_VPS_PASSWORD_ENV"
 
 NEW_NGINX_CONFIG = '''server {
     server_name mkt.sondervn.com;

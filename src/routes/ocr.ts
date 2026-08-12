@@ -4,13 +4,14 @@
 
 import { Router } from 'express';
 import { db } from '../db';
-import { authMiddleware, AuthRequest, getHotelId } from '../middleware/auth';
+import { authMiddleware, superadminOnly, AuthRequest, getHotelId } from '../middleware/auth';
 import { ocrHealthCheck, extractText, extractFromUrl } from '../services/ocr-client';
 import { parseReceipt } from '../services/receipt-parser-vn';
 import { validateDeposit, getSonderBankConfig, saveSonderBankConfig, logOcrReceipt } from '../services/deposit-validator';
 
 const router = Router();
 router.use(authMiddleware);
+router.use(superadminOnly);
 
 /** Health check sidecar */
 router.get('/health', async (_req: AuthRequest, res) => {

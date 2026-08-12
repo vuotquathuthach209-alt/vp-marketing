@@ -5,8 +5,11 @@
 
 import { Router } from 'express';
 import { getPublishLog, getPublishStats } from '../services/publish-log';
+import { authMiddleware, superadminOnly } from '../middleware/auth';
 
 const router = Router();
+router.use(authMiddleware);
+router.use(superadminOnly);
 
 router.get('/data', (req, res) => {
   const items = getPublishLog({

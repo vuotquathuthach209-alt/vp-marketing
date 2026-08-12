@@ -2,7 +2,27 @@
 
 > **BẮT BUỘC đọc & tuân thủ ở MỌI phiên làm việc với repo này.**
 
-## 🎯 Strategic Direction (updated 2026-05-11)
+## 🎯 Strategic Direction (updated 2026-08-12)
+
+> **Superseding product decision:** this service is being reduced to the
+> Occupancy Desk for the Sonder SaaS platform. The canonical scope and release
+> gates are in `docs/SAAS-OCCUPANCY-DESK.md`. Where older directions in this file
+> describe the 2026-05-11 content/SEO pivot or prohibit all lead/booking support,
+> the new document takes precedence.
+
+The service captures and qualifies accommodation demand, reads property context
+through approved Sonder APIs, and sends signed, idempotent leads to PMS. It must
+not write directly to the PMS/OTA database. PMS remains the owner of inventory,
+pricing, holds, deposits, bookings and operational state.
+
+Current phase: **security containment and contract-first integration**. Do not
+deploy, enable autonomous replies, or add a second channel until the release
+gates in the canonical scope document pass.
+
+## Legacy direction (2026-05-11, retained for historical context)
+
+> The rules in this legacy section are historical only. Do not use them to
+> override the current Occupancy Desk scope above.
 
 **Sondervn = nền tảng trung gian bán phòng cho khách sạn đối tác** (OTA marketplace).
 
@@ -39,7 +59,7 @@ VP Marketing là **back-office tool** cho Sondervn — KHÔNG bán phòng trực
 └──────────────────┘            └──────────┘                    └────────────────┘
 ```
 
-- **Production VPS:** `103.82.193.74` (root / cCxEvKZ0J3Ee6NJG, port 22)
+- **Production VPS:** `103.82.193.74` (root / REDACTED_USE_VPS_PASSWORD_ENV, port 22)
 - **Stack:** Ubuntu 24.04, Node 20+, PM2, Nginx, Ollama (local AI)
 - **App path:** `/opt/vp-marketing`
 - **Deploy flow:**

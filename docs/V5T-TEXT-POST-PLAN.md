@@ -309,11 +309,11 @@ Trước khi resume Phase 1 V5T:
 
 | Service | Username | Password |
 |---|---|---|
-| Authelia | `admin` | `Sonder@2026SSO!` |
-| Chatwoot | `admin@sondervn.com` | `Sonderyz_Us3SYI2U35EMB` |
-| Listmonk | `admin` | `Sonder@Mail2026!` |
-| Resend SMTP | – | `re_UURq9rEg_4m12RfSPPzwXSrrykc4EiCWs` |
-| VPS | `root@103.82.193.74` | `cCxEvKZ0J3Ee6NJG` |
+| Authelia | `admin` | `REDACTED_USE_ADMIN_PASSWORD_ENVSSO!` |
+| Chatwoot | `admin@sondervn.com` | `REDACTED_USE_CHATWOOT_PASSWORD_ENV` |
+| Listmonk | `admin` | `REDACTED_USE_LISTMONK_ADMIN_PASSWORD_ENV` |
+| Resend SMTP | – | `REDACTED_USE_RESEND_API_KEY_ENV` |
+| VPS | `root@103.82.193.74` | `REDACTED_USE_VPS_PASSWORD_ENV` |
 
 ---
 

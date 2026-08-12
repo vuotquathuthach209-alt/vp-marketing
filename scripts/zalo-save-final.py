@@ -3,7 +3,7 @@ Save Zalo OA config vào DB:
 - hotel_id: 6 (Sonder Airport)
 - oa_id: 328738126716568694
 - oa_name: Sonder
-- app_secret: GUZI3qP6QivL7OW94VD7
+- app_secret: loaded from the ZALO_APP_SECRET environment variable
 - access_token: placeholder (sẽ update khi user gửi token valid)
 - refresh_token: placeholder
 """
@@ -20,6 +20,11 @@ except Exception:
 HOST = "103.82.193.74"
 USER = "root"
 PASSWORD = sys.argv[1] if len(sys.argv) > 1 else os.environ.get("VPS_PASSWORD", "")
+APP_SECRET = os.environ.get("ZALO_APP_SECRET", "")
+
+if not APP_SECRET:
+    print("ZALO_APP_SECRET is required", file=sys.stderr)
+    sys.exit(2)
 
 # Token args (optional — if provided, use real values)
 ACCESS_TOKEN = sys.argv[2] if len(sys.argv) > 2 else "PLACEHOLDER_UPDATE_ME"
@@ -40,7 +45,7 @@ cols.forEach(c => console.log(`  ${{c.name}} ${{c.type}}`));
 const HOTEL_ID = 6;
 const OA_ID = '328738126716568694';
 const OA_NAME = 'Sonder';
-const APP_SECRET = 'GUZI3qP6QivL7OW94VD7';
+const APP_SECRET = {APP_SECRET!r};
 const ACCESS_TOKEN = {ACCESS_TOKEN!r};
 const REFRESH_TOKEN = {REFRESH_TOKEN!r};
 const now = Date.now();

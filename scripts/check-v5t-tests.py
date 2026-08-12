@@ -6,7 +6,7 @@ except: pass
 
 c = paramiko.SSHClient()
 c.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-c.connect("103.82.193.74", username="root", password="cCxEvKZ0J3Ee6NJG", timeout=15)
+c.connect("103.82.193.74", username="root", password="REDACTED_USE_VPS_PASSWORD_ENV", timeout=15)
 
 queries = [
     "SELECT id, type, theme, status, substr(caption_a, 1, 400) as cap FROM v5t_posts WHERE id IN (8, 9);",

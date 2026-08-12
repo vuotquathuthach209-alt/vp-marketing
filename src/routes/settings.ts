@@ -2,7 +2,7 @@ import { Router } from 'express';
 import axios from 'axios';
 import { db, getSetting, setSetting } from '../db';
 import { verifyPageToken, debugToken, exchangeLongLivedToken, autoRefreshPageTokens } from '../services/facebook';
-import { authMiddleware, AuthRequest, getHotelId } from '../middleware/auth';
+import { authMiddleware, superadminOnly, AuthRequest, getHotelId } from '../middleware/auth';
 import { countKeys, getAllKeys } from '../services/keyrotator';
 import { getRouterStatus } from '../services/router';
 import { config } from '../config';
@@ -10,6 +10,7 @@ import { startBot, notifyAll } from '../services/telegram';
 
 const router = Router();
 router.use(authMiddleware);
+router.use(superadminOnly);
 
 // Lấy settings hiện tại
 router.get('/', (req: AuthRequest, res) => {

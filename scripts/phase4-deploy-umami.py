@@ -17,7 +17,7 @@ except Exception:
 
 HOST = "103.82.193.74"
 USER = "root"
-PASSWORD = "cCxEvKZ0J3Ee6NJG"
+PASSWORD = "REDACTED_USE_VPS_PASSWORD_ENV"
 
 PG_PASS = secrets.token_hex(16)
 APP_SECRET = secrets.token_hex(32)

@@ -8,7 +8,7 @@ SMTP backend will be configured AFTER user picks option (Resend recommended).
 
 Reference: skill sonder-tech-sovereignty (Listmonk locked OSS email engine)
 """
-import sys, paramiko, secrets
+import os, sys, paramiko, secrets
 
 try:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -17,10 +17,12 @@ except Exception:
 
 HOST = "103.82.193.74"
 USER = "root"
-PASSWORD = "cCxEvKZ0J3Ee6NJG"
+PASSWORD = os.environ.get("VPS_PASSWORD", "")
 
 PG_PASS = secrets.token_hex(16)
-ADMIN_PASS = "Sonder@Mail2026!"  # will be required on first login
+
+if not PASSWORD:
+    raise SystemExit("VPS_PASSWORD is required until key-based SSH replaces password auth")
 
 DOCKER_COMPOSE = """networks:
   listmonk-net:
@@ -151,4 +153,4 @@ if err.strip():
 client.close()
 
 print()
-print(f">>> Postgres password: {PG_PASS}")
+print(">>> Postgres password generated and stored on the target; value not printed")

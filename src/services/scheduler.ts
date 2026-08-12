@@ -10,6 +10,10 @@ import { cleanupAiCache } from './ai-cache';
 import { sendWeeklyReport } from './weekly-report';
 import { checkAndAlert } from './email';
 import { runBackup } from './backup';
+import { deliverSalesOutbox } from './sonder-sales-bridge';
+import { deliverPrivacyErasureOutbox } from './sonder-erasure-bridge';
+
+let salesBridgeWarningAt = 0;
 
 interface PostRow {
   id: number;
@@ -109,11 +113,58 @@ async function processDuePosts() {
   }
 }
 
+function runOccupancyBridgeJobs() {
+  deliverSalesOutbox().then((result) => {
+    if (!result.configured && String(process.env.SALES_BRIDGE_REQUIRED || '').toLowerCase() === 'true') {
+      const now = Date.now();
+      if (now - salesBridgeWarningAt > 60 * 60_000) {
+        salesBridgeWarningAt = now;
+        console.error('[scheduler] SALES BRIDGE REQUIRED but not configured');
+        notifyAll('Sales bridge chua cau hinh - lead moi dang bi chan. Kiem tra PMS_INBOUND_URL/MKT_API_SECRET.').catch(() => {});
+      }
+    }
+    if (result.delivered || result.failed) {
+      console.log(`[scheduler] sales outbox: delivered=${result.delivered} failed=${result.failed}`);
+    }
+  }).catch((error) => console.error('[scheduler] sales outbox error:', error));
+
+  deliverPrivacyErasureOutbox().then((result) => {
+    if (result.delivered || result.failed) {
+      console.log(`[scheduler] privacy erasure outbox: delivered=${result.delivered} failed=${result.failed}`);
+    }
+  }).catch((error) => console.error('[scheduler] privacy erasure outbox error:', error));
+}
+
 export function startScheduler() {
+  const occupancyDeskMode = !/^(0|false|no)$/i.test(process.env.OCCUPANCY_DESK_MODE || 'true');
+  if (occupancyDeskMode) {
+    cron.schedule('* * * * *', runOccupancyBridgeJobs);
+    console.log('[scheduler] Occupancy Desk mode: sales/privacy outboxes enabled; legacy automation frozen');
+    return;
+  }
+
   // Mỗi phút: xử lý bài đăng lên lịch + chạy campaign
   cron.schedule('* * * * *', () => {
     processDuePosts().catch((e) => console.error('[scheduler] posts error:', e));
     runCampaigns().catch((e) => console.error('[scheduler] campaigns error:', e));
+    deliverSalesOutbox().then((r) => {
+      if (!r.configured && String(process.env.SALES_BRIDGE_REQUIRED || '').toLowerCase() === 'true') {
+        const now = Date.now();
+        if (now - salesBridgeWarningAt > 60 * 60_000) {
+          salesBridgeWarningAt = now;
+          console.error('[scheduler] SALES BRIDGE REQUIRED but not configured');
+          notifyAll('🚨 *Sales bridge chưa cấu hình* — lead mới đang bị chặn. Kiểm tra PMS_INBOUND_URL/MKT_API_SECRET.').catch(() => {});
+        }
+      }
+      if (r.delivered || r.failed) {
+        console.log(`[scheduler] sales outbox: delivered=${r.delivered} failed=${r.failed}`);
+      }
+    }).catch((e) => console.error('[scheduler] sales outbox error:', e));
+    deliverPrivacyErasureOutbox().then((r) => {
+      if (r.delivered || r.failed) {
+        console.log(`[scheduler] privacy erasure outbox: delivered=${r.delivered} failed=${r.failed}`);
+      }
+    }).catch((e) => console.error('[scheduler] privacy erasure outbox error:', e));
   });
   // Auto-reply REMOVED (2026-05-11 pivot): FB Messenger AI handles chat now.
   //

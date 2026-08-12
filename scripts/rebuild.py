@@ -2,7 +2,7 @@
 import paramiko, sys, io
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
 sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding="utf-8", errors="replace")
-HOST = "103.82.193.74"; USER = "root"; PASS = "cCxEvKZ0J3Ee6NJG"
+HOST = "103.82.193.74"; USER = "root"; PASS = "REDACTED_USE_VPS_PASSWORD_ENV"
 
 CMDS = [
     "cd /opt/vp-marketing && npm run build 2>&1 | tail -30",

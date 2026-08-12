@@ -5,8 +5,11 @@
 import { Router } from 'express';
 import { db } from '../db';
 import { runV5TGeneratePhase, runV5TPublishPhase } from '../services/v5t/orchestrator';
+import { authMiddleware, superadminOnly } from '../middleware/auth';
 
 const router = Router();
+router.use(authMiddleware);
+router.use(superadminOnly);
 
 router.get('/posts', (req, res) => {
   const status = (req.query.status as string) || null;

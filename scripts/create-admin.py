@@ -1,11 +1,16 @@
 """Create / reset superadmin account."""
-import sys, paramiko
+import json, os, sys, paramiko
 try: sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 except: pass
 HOST = "103.82.193.74"
-PASSWORD = sys.argv[1] if len(sys.argv) > 1 else ""
+PASSWORD = sys.argv[1] if len(sys.argv) > 1 else os.environ.get("VPS_PASSWORD", "")
 ADMIN_EMAIL = sys.argv[2] if len(sys.argv) > 2 else "admin@sonder.vn"
-ADMIN_PASS = sys.argv[3] if len(sys.argv) > 3 else "Sonder@2026"
+ADMIN_PASS = sys.argv[3] if len(sys.argv) > 3 else os.environ.get("ADMIN_PASSWORD", "")
+
+if not PASSWORD:
+    raise SystemExit("VPS_PASSWORD is required until key-based SSH replaces password auth")
+if not ADMIN_PASS:
+    raise SystemExit("ADMIN_PASSWORD is required")
 
 CMD = f"""
 cd /opt/vp-marketing
@@ -15,8 +20,8 @@ const Database = require('better-sqlite3');
 const bcrypt = require('bcryptjs');
 const db = new Database('data/db.sqlite');
 
-const EMAIL = '{ADMIN_EMAIL}';
-const PASS = '{ADMIN_PASS}';
+const EMAIL = {json.dumps(ADMIN_EMAIL)};
+const PASS = {json.dumps(ADMIN_PASS)};
 
 (async () => {{
   const hash = await bcrypt.hash(PASS, 10);
@@ -53,7 +58,7 @@ const PASS = '{ADMIN_PASS}';
 
   console.log('\\n═══════════════════════════════════════════');
   console.log('  EMAIL:    ' + EMAIL);
-  console.log('  PASSWORD: ' + PASS);
+  console.log('  PASSWORD: [not printed]');
   console.log('  ROLE:     superadmin');
   console.log('  URL:      https://103.82.193.74/');
   console.log('═══════════════════════════════════════════');

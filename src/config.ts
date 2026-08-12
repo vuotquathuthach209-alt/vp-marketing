@@ -59,8 +59,77 @@ export const config = {
   get smtpPass() { return cfg('smtp_pass', 'SMTP_PASS'); },
   get smtpFrom() { return cfg('smtp_from', 'SMTP_FROM', 'VP Marketing <noreply@sondervn.com>'); },
 
-  dataDir: path.resolve(process.cwd(), 'data'),
-  mediaDir: path.resolve(process.cwd(), 'data/media'),
-  uploadsDir: path.resolve(process.cwd(), 'data/uploads'),
-  dbPath: path.resolve(process.cwd(), 'data/db.sqlite'),
+  dataDir: path.resolve(process.env.VP_MARKETING_DATA_DIR || path.join(process.cwd(), 'data')),
+  mediaDir: path.resolve(process.env.VP_MARKETING_DATA_DIR || path.join(process.cwd(), 'data'), 'media'),
+  uploadsDir: path.resolve(process.env.VP_MARKETING_DATA_DIR || path.join(process.cwd(), 'data'), 'uploads'),
+  dbPath: path.resolve(process.env.VP_MARKETING_DATA_DIR || path.join(process.cwd(), 'data'), 'db.sqlite'),
 };
+
+const DEFAULT_ADMIN_PASSWORDS = new Set(['', 'change-me-now', 'admin', 'password']);
+const DEFAULT_JWT_SECRETS = new Set([
+  '',
+  'dev-secret-change-me',
+  'secret',
+  'changeme',
+  'replace-with-random-long-string-at-least-32-chars',
+]);
+
+/**
+ * Production must never boot with development authentication credentials.
+ * Keep this check environment-only: these two values protect process startup
+ * and must not depend on mutable application settings.
+ */
+export function assertSecureRuntimeConfig(env: NodeJS.ProcessEnv = process.env): void {
+  if ((env.NODE_ENV || 'development') !== 'production') return;
+
+  const adminPassword = env.ADMIN_PASSWORD || '';
+  const jwtSecret = env.JWT_SECRET || '';
+  const errors: string[] = [];
+
+  if (adminPassword.length < 16 || DEFAULT_ADMIN_PASSWORDS.has(adminPassword.toLowerCase())) {
+    errors.push('ADMIN_PASSWORD must be a non-default value with at least 16 characters');
+  }
+  if (jwtSecret.length < 32 || DEFAULT_JWT_SECRETS.has(jwtSecret.toLowerCase())) {
+    errors.push('JWT_SECRET must be a non-default value with at least 32 characters');
+  }
+  if (adminPassword && jwtSecret && adminPassword === jwtSecret) {
+    errors.push('ADMIN_PASSWORD and JWT_SECRET must be different values');
+  }
+
+  const pmsInboundUrl = (env.PMS_INBOUND_URL || '').trim();
+  const marketingSecret = (env.MKT_API_SECRET || '').trim();
+  const localPrivacyHashSecret = env.MKT_PRIVACY_SUBJECT_HASH_SECRET || '';
+  const salesBridgeRequired = String(env.SALES_BRIDGE_REQUIRED || '').toLowerCase() === 'true';
+  const occupancyDeskMode = !/^(0|false|no)$/i.test(env.OCCUPANCY_DESK_MODE || 'true');
+  if (!occupancyDeskMode) {
+    errors.push('OCCUPANCY_DESK_MODE must remain enabled in the Phase 0 production runtime');
+  }
+  if (salesBridgeRequired && (!pmsInboundUrl || !marketingSecret)) {
+    errors.push('Sales bridge is required but PMS_INBOUND_URL/MKT_API_SECRET are missing');
+  }
+  if (!!pmsInboundUrl !== !!marketingSecret) {
+    errors.push('PMS_INBOUND_URL and MKT_API_SECRET must be configured together');
+  }
+  if (marketingSecret && marketingSecret.length < 32) {
+    errors.push('MKT_API_SECRET must contain at least 32 characters');
+  }
+  if (Buffer.byteLength(localPrivacyHashSecret, 'utf8') < 32) {
+    errors.push('MKT_PRIVACY_SUBJECT_HASH_SECRET must contain at least 32 bytes');
+  }
+  if (localPrivacyHashSecret && localPrivacyHashSecret === marketingSecret) {
+    errors.push('MKT_PRIVACY_SUBJECT_HASH_SECRET must be independent from MKT_API_SECRET');
+  }
+  if (pmsInboundUrl) {
+    try {
+      if (new URL(pmsInboundUrl).protocol !== 'https:') {
+        errors.push('PMS_INBOUND_URL must use HTTPS in production');
+      }
+    } catch {
+      errors.push('PMS_INBOUND_URL must be a valid HTTPS URL');
+    }
+  }
+
+  if (errors.length > 0) {
+    throw new Error(`Refusing insecure production startup: ${errors.join('; ')}`);
+  }
+}

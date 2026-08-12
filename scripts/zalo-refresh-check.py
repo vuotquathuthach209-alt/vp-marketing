@@ -1,5 +1,6 @@
 """Test Zalo refresh_token endpoint — verify credentials chain is valid."""
 import sys
+import os
 import urllib.request
 import urllib.error
 import urllib.parse
@@ -11,8 +12,12 @@ except Exception:
     pass
 
 APP_ID = "1125683119493780855"
-APP_SECRET = "GUZI3qP6QivL7OW94VD7"
+APP_SECRET = os.environ.get("ZALO_APP_SECRET", "")
 REFRESH_TOKEN = sys.argv[1] if len(sys.argv) > 1 else ""
+
+if not APP_SECRET:
+    print("ZALO_APP_SECRET is required", file=sys.stderr)
+    sys.exit(2)
 
 if not REFRESH_TOKEN:
     print("usage: zalo-refresh-check.py <refresh_token>")

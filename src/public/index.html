@@ -5,12 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <!-- Zalo domain ownership verification (app.sondervn.com) -->
   <meta name="zalo-platform-site-verification" content="SEwnEuJyP15KshOkjlvY64EAwpol_3vXD3Wm" />
-  <title>Marketing Auto - Du lịch & Lưu trú</title>
+  <title>Sonder Occupancy Desk — Revenue Inbox</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/style.css" />
+  <link rel="stylesheet" href="/style.css?v=occupancy-p0" />
   <script>
     // Apply theme ASAP to prevent flash
     (function(){
@@ -26,8 +26,8 @@
 <!-- LOGIN -->
 <div id="login-view" class="hidden min-h-screen flex items-center justify-center p-4">
   <div class="bg-white rounded-2xl shadow-xl p-8 max-w-md w-full">
-    <h1 class="text-2xl font-bold mb-2">🏨 VP Marketing</h1>
-    <p class="text-slate-500 mb-6">Đăng nhập vào Dashboard</p>
+    <h1 class="text-2xl font-bold mb-2">Sonder Occupancy Desk</h1>
+    <p class="text-slate-500 mb-6">Đăng nhập vào Revenue Inbox</p>
 
     <!-- Tab: Admin / Hotel -->
     <div class="flex border-b mb-4">
@@ -78,100 +78,21 @@
           <path d="M7 22 L13 14 L17 18 L25 9" stroke="white" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
           <circle cx="25" cy="9" r="2" fill="white"/>
         </svg>
-        <h1 class="text-lg font-bold">VP Marketing</h1>
+        <h1 class="text-lg font-bold">Sonder</h1>
       </div>
-      <!-- v24 IA REDESIGN: 6 logical groups, collapsible, remembers state -->
+      <!-- Phase 0: keep legacy panels in the page, but expose only the occupancy workflow. -->
       <nav class="space-y-0.5 flex-1" id="sidebar-nav">
+        <div class="px-3 pb-2 text-[10px] uppercase tracking-wider text-slate-500 font-bold">Revenue Inbox</div>
+        <button data-tab="occupancy" class="nav-btn w-full text-left px-3 py-2.5 rounded-lg hover:bg-slate-800 text-sm font-medium"><i data-lucide="inbox"></i><span>Occupancy Desk</span></button>
+        <button data-tab="room-images" class="nav-btn w-full text-left px-3 py-2.5 rounded-lg hover:bg-slate-800 text-sm font-medium"><i data-lucide="camera"></i><span>Ảnh phòng</span></button>
 
-        <!-- Dashboard — always visible, no group -->
-        <button data-tab="dashboard" class="nav-btn w-full text-left px-3 py-2.5 rounded-lg hover:bg-slate-800 text-sm font-medium"><i data-lucide="layout-dashboard"></i><span>Tổng quan</span></button>
-
-        <!-- 📊 GROUP 1: TỔNG QUAN & BÁO CÁO -->
-        <div class="nav-group" data-group="overview">
-          <button class="nav-group-header w-full flex items-center gap-2 px-3 pt-3 pb-1 text-[10px] uppercase tracking-wider text-slate-500 font-bold hover:text-slate-300">
-            <i data-lucide="chevron-down" class="nav-caret w-3 h-3"></i>
-            <span>Báo cáo & hiệu suất</span>
-          </button>
-          <div class="nav-group-body space-y-0.5">
-            <button data-tab="analytics" class="nav-btn w-full text-left px-3 py-2 rounded-lg hover:bg-slate-800 text-sm"><i data-lucide="bar-chart-3"></i><span>Thống kê</span></button>
-            <button data-tab="revenue" class="nav-btn w-full text-left px-3 py-2 rounded-lg hover:bg-slate-800 text-sm"><i data-lucide="trending-up"></i><span>Doanh thu &amp; Phễu</span></button>
-          </div>
+        <!-- Legacy is intentionally admin-only during the Phase 0 transition. -->
+        <div class="nav-admin hidden pt-4 mt-4 border-t border-white/5">
+          <div class="px-3 pb-2 text-[10px] uppercase tracking-wider text-slate-500 font-bold">Quản trị</div>
+          <button data-tab="hotels" class="nav-btn w-full text-left px-3 py-2 rounded-lg hover:bg-slate-800 text-sm"><i data-lucide="building-2"></i><span>Hồ sơ tham chiếu</span></button>
+          <button data-tab="settings" class="nav-btn w-full text-left px-3 py-2 rounded-lg hover:bg-slate-800 text-sm"><i data-lucide="settings"></i><span>Cấu hình</span></button>
+          <button data-tab="dashboard" class="nav-btn w-full text-left px-3 py-2 rounded-lg hover:bg-slate-800 text-sm"><i data-lucide="archive"></i><span>Legacy dashboard</span></button>
         </div>
-
-        <!-- 📝 GROUP 2: NỘI DUNG & BÀI ĐĂNG -->
-        <div class="nav-group" data-group="content">
-          <button class="nav-group-header w-full flex items-center gap-2 px-3 pt-3 pb-1 text-[10px] uppercase tracking-wider text-slate-500 font-bold hover:text-slate-300">
-            <i data-lucide="chevron-down" class="nav-caret w-3 h-3"></i>
-            <span>Nội dung &amp; Bài đăng</span>
-          </button>
-          <div class="nav-group-body space-y-0.5">
-            <button data-tab="compose" class="nav-btn w-full text-left px-3 py-2 rounded-lg hover:bg-slate-800 text-sm"><i data-lucide="pen-line"></i><span>Tạo bài</span></button>
-            <button data-tab="auto-post" class="nav-btn w-full text-left px-3 py-2 rounded-lg hover:bg-slate-800 text-sm"><i data-lucide="calendar-clock"></i><span>Auto Post Daily</span><span class="ml-auto text-[9px] bg-emerald-500 text-slate-900 px-1 py-0.5 rounded font-bold">v25</span></button>
-            <button data-tab="posts" class="nav-btn w-full text-left px-3 py-2 rounded-lg hover:bg-slate-800 text-sm"><i data-lucide="list"></i><span>Danh sách bài</span></button>
-            <button data-tab="media" class="nav-btn w-full text-left px-3 py-2 rounded-lg hover:bg-slate-800 text-sm"><i data-lucide="image"></i><span>Thư viện media</span></button>
-            <button data-tab="room-images" class="nav-btn w-full text-left px-3 py-2 rounded-lg hover:bg-slate-800 text-sm"><i data-lucide="camera"></i><span>Ảnh phòng</span></button>
-          </div>
-        </div>
-
-        <!-- 🎬 GROUP 2B: VIDEO STUDIO (mảng 3 của VP MKT) -->
-
-        <!-- 💬 GROUP 3: CHATBOT & AI -->
-        <div class="nav-group" data-group="chatbot">
-          <button class="nav-group-header w-full flex items-center gap-2 px-3 pt-3 pb-1 text-[10px] uppercase tracking-wider text-slate-500 font-bold hover:text-slate-300">
-            <i data-lucide="chevron-down" class="nav-caret w-3 h-3"></i>
-            <span>Chatbot &amp; AI</span>
-          </button>
-          <div class="nav-group-body space-y-0.5">
-            <button data-tab="wiki" class="nav-btn w-full text-left px-3 py-2 rounded-lg hover:bg-slate-800 text-sm"><i data-lucide="book-open"></i><span>Kiến thức AI</span></button>
-          </div>
-        </div>
-
-        <!-- 🎯 GROUP 4: BÁN HÀNG & KHÁCH -->
-        <div class="nav-group" data-group="sales">
-          <button class="nav-group-header w-full flex items-center gap-2 px-3 pt-3 pb-1 text-[10px] uppercase tracking-wider text-slate-500 font-bold hover:text-slate-300">
-            <i data-lucide="chevron-down" class="nav-caret w-3 h-3"></i>
-            <span>Bán hàng &amp; Khách</span>
-          </button>
-          <div class="nav-group-body space-y-0.5">
-            <button data-tab="campaigns" class="nav-btn w-full text-left px-3 py-2 rounded-lg hover:bg-slate-800 text-sm"><i data-lucide="repeat"></i><span>Chiến dịch</span></button>
-          </div>
-        </div>
-
-        <!-- 🏨 GROUP 5: KHÁCH SẠN & KÊNH -->
-        <div class="nav-group" data-group="ota">
-          <button class="nav-group-header w-full flex items-center gap-2 px-3 pt-3 pb-1 text-[10px] uppercase tracking-wider text-slate-500 font-bold hover:text-slate-300">
-            <i data-lucide="chevron-down" class="nav-caret w-3 h-3"></i>
-            <span>Khách sạn &amp; Kênh</span>
-          </button>
-          <div class="nav-group-body space-y-0.5">
-            <button data-tab="hotels" class="nav-btn w-full text-left px-3 py-2 rounded-lg hover:bg-slate-800 text-sm"><i data-lucide="building-2"></i><span>Khách sạn</span></button>
-            <button data-tab="otadb" class="nav-btn w-full text-left px-3 py-2 rounded-lg hover:bg-slate-800 text-sm"><i data-lucide="database-zap"></i><span>OTA DB</span></button>
-            <button data-tab="channels" class="nav-btn w-full text-left px-3 py-2 rounded-lg hover:bg-slate-800 text-sm"><i data-lucide="radio-tower"></i><span>Kênh liên lạc</span></button>
-          </div>
-        </div>
-
-        <!-- 🔧 GROUP 6: NÂNG CAO (admin only) -->
-        <div class="nav-group nav-admin" data-group="advanced">
-          <button class="nav-group-header w-full flex items-center gap-2 px-3 pt-3 pb-1 text-[10px] uppercase tracking-wider text-slate-500 font-bold hover:text-slate-300">
-            <i data-lucide="chevron-down" class="nav-caret w-3 h-3"></i>
-            <span>Nâng cao <span class="opacity-60 normal-case">🔒</span></span>
-          </button>
-          <div class="nav-group-body space-y-0.5">
-            <button data-tab="knowledge-sync" class="nav-btn w-full text-left px-3 py-2 rounded-lg hover:bg-slate-800 text-sm"><i data-lucide="database"></i><span>Knowledge Sync</span></button>
-          </div>
-        </div>
-
-        <!-- 🛡️ Copyright + 🔍 SEO + 💬 Customer Care — external dashboards -->
-        <div class="pt-3 border-t border-white/5 mt-3"></div>
-        <a href="/admin/copyright/dashboard" target="_blank" class="nav-btn w-full text-left px-3 py-2 rounded-lg hover:bg-slate-800 text-sm flex items-center gap-2 no-underline text-red-300"><i data-lucide="shield-alert"></i><span>Copyright Shield</span></a>
-        <a href="/admin/seo/dashboard" target="_blank" class="nav-btn w-full text-left px-3 py-2 rounded-lg hover:bg-slate-800 text-sm flex items-center gap-2 no-underline text-white"><i data-lucide="search"></i><span>SEO Web (Google)</span></a>
-        <a href="/admin/care/dashboard" target="_blank" class="nav-btn w-full text-left px-3 py-2 rounded-lg hover:bg-slate-800 text-sm flex items-center gap-2 no-underline text-white"><i data-lucide="heart"></i><span>Customer Care</span></a>
-        <a href="/admin/v5t/dashboard" target="_blank" class="nav-btn w-full text-left px-3 py-2 rounded-lg hover:bg-slate-800 text-sm flex items-center gap-2 no-underline text-white"><i data-lucide="image"></i><span>V5T Posts</span></a>
-        <a href="/admin/v5t/inventory-view" target="_blank" class="nav-btn w-full text-left px-3 py-2 rounded-lg hover:bg-slate-800 text-sm flex items-center gap-2 no-underline text-white"><i data-lucide="folder"></i><span>Photo Inventory</span></a>
-
-        <!-- ⚙️ Settings — always at bottom, no group -->
-        <div class="pt-3 border-t border-white/5 mt-3"></div>
-        <button data-tab="settings" class="nav-btn w-full text-left px-3 py-2 rounded-lg hover:bg-slate-800 text-sm"><i data-lucide="settings"></i><span>Cài đặt</span></button>
       </nav>
       <div class="mt-4 pt-3 border-t border-white/5 flex items-center gap-2">
         <button id="theme-toggle" class="flex-1 text-xs text-slate-400 hover:text-white px-3 py-2 rounded-lg hover:bg-white/5 flex items-center gap-2" title="Đổi chế độ sáng/tối">
@@ -189,15 +110,77 @@
           <button id="mobile-menu-btn" class="mr-2 text-slate-600" aria-label="Menu" style="align-items:center;padding:6px;border-radius:6px;">
             <i data-lucide="menu"></i>
           </button>
-          <span class="dot"></span><span>VP Marketing — Dashboard</span>
+          <span class="dot"></span><span>Sonder Occupancy Desk</span>
         </div>
         <div class="flex items-center gap-3">
-          <span class="trust-chip">Hệ thống hoạt động</span>
+          <span id="topbar-bridge" class="trust-chip">Đang kiểm tra kết nối PMS</span>
           <span id="topbar-plan" class="pill pill-info hidden"></span>
           <span id="topbar-user" class="text-xs text-slate-500"></span>
         </div>
       </div>
       <div class="p-8">
+      <!-- OCCUPANCY DESK — Phase 0 revenue inbox shell (aggregate status only, no PII) -->
+      <section data-panel="occupancy" class="panel hidden">
+        <div class="max-w-5xl space-y-6">
+          <div class="flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <div class="text-xs font-bold uppercase tracking-widest text-indigo-600 mb-2">Revenue Inbox</div>
+              <h2 class="text-2xl font-bold mb-2">Occupancy Desk</h2>
+              <p class="text-sm text-slate-500 max-w-2xl">Theo dõi luồng chuyển nhu cầu đặt phòng sang PMS. Màn hình Phase 0 chỉ hiển thị số liệu vận hành tổng hợp, không hiển thị thông tin khách.</p>
+            </div>
+            <button id="occupancy-refresh" type="button" class="bg-slate-900 hover:bg-slate-800 text-white px-4 py-2 rounded-lg text-sm font-semibold flex items-center gap-2">
+              <i data-lucide="refresh-cw"></i><span>Làm mới</span>
+            </button>
+          </div>
+
+          <div id="occupancy-status" class="bg-white rounded-xl shadow p-5 border border-slate-200" aria-live="polite">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div class="flex items-center gap-2">
+                  <span id="occupancy-bridge-dot" class="inline-block w-2.5 h-2.5 rounded-full bg-slate-300"></span>
+                  <h3 class="font-bold">Bridge sang PMS</h3>
+                  <span id="occupancy-bridge-label" class="pill">Đang kiểm tra</span>
+                </div>
+                <p id="occupancy-bridge-detail" class="text-sm text-slate-500 mt-2">Đang tải trạng thái tenant hiện tại…</p>
+              </div>
+              <div class="text-xs text-slate-400">Cập nhật: <span id="occupancy-updated-at">—</span></div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <div class="bg-white rounded-xl shadow p-4 border border-slate-200">
+              <div id="occupancy-count-queued" class="text-3xl font-bold text-amber-600">—</div>
+              <div class="text-sm font-semibold mt-1">Đang chờ</div>
+              <div class="text-xs text-slate-500 mt-1">Sẵn sàng chuyển sang PMS</div>
+            </div>
+            <div class="bg-white rounded-xl shadow p-4 border border-slate-200">
+              <div id="occupancy-count-processing" class="text-3xl font-bold text-blue-600">—</div>
+              <div class="text-sm font-semibold mt-1">Đang chuyển</div>
+              <div class="text-xs text-slate-500 mt-1">Đang được outbox xử lý</div>
+            </div>
+            <div class="bg-white rounded-xl shadow p-4 border border-slate-200">
+              <div id="occupancy-count-sent" class="text-3xl font-bold text-emerald-600">—</div>
+              <div class="text-sm font-semibold mt-1">Đã chuyển</div>
+              <div class="text-xs text-slate-500 mt-1">PMS đã nhận thành công</div>
+            </div>
+            <div class="bg-white rounded-xl shadow p-4 border border-slate-200">
+              <div id="occupancy-count-failed" class="text-3xl font-bold text-rose-600">—</div>
+              <div class="text-sm font-semibold mt-1">Cần kiểm tra</div>
+              <div class="text-xs text-slate-500 mt-1">Đang chờ retry hoặc hỗ trợ</div>
+            </div>
+          </div>
+
+          <div class="bg-indigo-50 rounded-xl p-5 border border-indigo-100">
+            <h3 class="font-bold mb-3">Luồng doanh thu trực tiếp</h3>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-sm">
+              <div class="bg-white/80 rounded-lg p-3"><span class="font-bold text-indigo-600">01</span><div class="font-semibold mt-1">Nhu cầu được ghi nhận</div><p class="text-xs text-slate-500 mt-1">Lead có nguồn và khóa chống trùng lặp.</p></div>
+              <div class="bg-white/80 rounded-lg p-3"><span class="font-bold text-indigo-600">02</span><div class="font-semibold mt-1">Outbox chuyển an toàn</div><p class="text-xs text-slate-500 mt-1">Sự kiện được ký, retry và tách theo tenant.</p></div>
+              <div class="bg-white/80 rounded-lg p-3"><span class="font-bold text-indigo-600">03</span><div class="font-semibold mt-1">PMS xử lý kết quả</div><p class="text-xs text-slate-500 mt-1">Giá, phòng trống và booking vẫn do PMS sở hữu.</p></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <!-- DASHBOARD TAB -->
             <!-- ═══ Series Story tab content ═══ -->
       <section class="panel hidden" data-panel="series-story">
@@ -1458,8 +1441,8 @@
       <!-- HOTEL EDITOR TAB (Đợt 3.2) -->
       <section data-panel="hotels" class="panel hidden">
         <div class="mb-4 max-w-6xl">
-          <h2 class="text-2xl font-bold mb-2">🏨 Quản lý khách sạn</h2>
-          <p class="text-slate-500 text-sm">Xem & chỉnh sửa thông tin khách sạn mà bot dùng để tư vấn. Bật <b>manual_override</b> để ETL không ghi đè khi scraper chạy lại.</p>
+          <h2 class="text-2xl font-bold mb-2">Hồ sơ tham chiếu (legacy)</h2>
+          <p class="text-slate-500 text-sm">Khu vực quản trị dữ liệu cũ, không phải nguồn giá hay phòng trống của Occupancy Desk. Mọi báo giá và tồn phòng phải lấy trực tiếp từ PMS.</p>
         </div>
         <div id="hotels-list" class="space-y-3 max-w-6xl"></div>
       </section>
@@ -3111,8 +3094,8 @@
 
       <!-- ROOM IMAGES TAB -->
       <section data-panel="room-images" class="panel hidden">
-        <h2 class="text-2xl font-bold mb-2">📸 Anh phong khach san</h2>
-        <p class="text-sm text-slate-500 mb-6">Upload anh phong de bot tu dong gui khach khi tu van gia/phong. Toi da 10 anh/lan.</p>
+        <h2 class="text-2xl font-bold mb-2">Ảnh phòng</h2>
+        <p class="text-sm text-slate-500 mb-6">Quản lý ảnh tham chiếu theo loại phòng để nhân viên dùng khi xử lý nhu cầu. Tối đa 10 ảnh mỗi lần tải lên.</p>
 
         <div class="max-w-3xl space-y-6">
           <div class="bg-white rounded-xl shadow p-6">
@@ -3500,7 +3483,7 @@
 </div>
 
 <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
-<script src="/app.js?v=vs15"></script>
+<script src="/app.js?v=occupancy-p0"></script>
 <script>
   // Render Lucide icons after app.js mounts
   if (window.lucide) window.lucide.createIcons();

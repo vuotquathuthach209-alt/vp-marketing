@@ -6,6 +6,7 @@
  */
 
 import { Router } from 'express';
+import { authMiddleware, superadminOnly } from '../middleware/auth';
 import { db } from '../db';
 import { crawlUrl, crawlBatch, discoverFromSitemap, persistCrawlResult } from '../services/seo/crawler';
 import { generateAllHotelSchemas, generateHotelSchema } from '../services/seo/schema-gen';
@@ -15,6 +16,8 @@ import { gradePage, gradeAllPages, getPageScore, persistScorecard } from '../ser
 import { runDailySeoCron, getSnapshotHistory } from '../services/seo/daily-cron';
 
 const router = Router();
+router.use(authMiddleware);
+router.use(superadminOnly);
 
 /* ───────── Overview ───────── */
 

@@ -17,7 +17,7 @@ except Exception:
 
 HOST = "103.82.193.74"
 USER = "root"
-PASSWORD = "cCxEvKZ0J3Ee6NJG"
+PASSWORD = "REDACTED_USE_VPS_PASSWORD_ENV"
 
 WATCHER = '''#!/bin/bash
 # Sonder SSO DNS watcher
@@ -112,7 +112,7 @@ curl -sI --max-time 10 https://auth.sondervn.com/ 2>&1 | head -5 | tee -a $LOG
 log "=== SSO BASE READY ==="
 log "Anh login: https://auth.sondervn.com"
 log "Username: admin"
-log "Password: Sonder@2026SSO!"
+log "Password: REDACTED_USE_ADMIN_PASSWORD_ENVSSO!"
 log "  -> First login will prompt 2FA TOTP setup (scan QR)"
 log ""
 log "Forward auth integration cho Chatwoot/vp-marketing sẽ làm sau khi"

@@ -35,7 +35,7 @@ https://oauth.zaloapp.com/v4/oa/permission?app_id=1125683119493780855&redirect_u
 
 Sau khi redirect xong, check:
 ```bash
-python scripts/diag-zalo-upload.py cCxEvKZ0J3Ee6NJG
+python scripts/diag-zalo-upload.py REDACTED_USE_VPS_PASSWORD_ENV
 ```
 
 Expect:
@@ -47,7 +47,7 @@ Test 2: /upload/image → ✅ error: 0 (scope đủ cho upload)
 ## Bước 3: Test cross-post
 
 ```bash
-python scripts/trigger-cross-post.py cCxEvKZ0J3Ee6NJG 9
+python scripts/trigger-cross-post.py REDACTED_USE_VPS_PASSWORD_ENV 9
 ```
 
 Expect:

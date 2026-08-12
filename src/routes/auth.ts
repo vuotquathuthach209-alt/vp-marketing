@@ -1,10 +1,11 @@
-import { Router } from 'express';
+import { Request, Response, Router } from 'express';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
 import { config } from '../config';
-import { db, getMktUser } from '../db';
+import { db } from '../db';
 import { getOtaDbConfig } from '../services/ota-db';
 import { Pool } from 'pg';
+import { liveAuthUserFromPayload } from '../middleware/auth';
 
 const router = Router();
 
@@ -12,6 +13,53 @@ const router = Router();
 const loginAttempts: Map<string, { count: number; resetAt: number }> = new Map();
 const MAX_ATTEMPTS = 5;
 const WINDOW_MS = 15 * 60 * 1000;
+const authCookieOptions = {
+  httpOnly: true,
+  sameSite: 'lax' as const,
+  secure: config.nodeEnv === 'production',
+  maxAge: 30 * 24 * 60 * 60 * 1000,
+};
+
+interface OtaAuthIdentity {
+  ota_owner_id: number;
+  full_name: string;
+  email: string;
+  hotel_ids: number[];
+}
+
+interface LocalMktAuthUser {
+  id: number;
+  email: string;
+  hotel_id: number;
+  ota_owner_id: number | null;
+  role: string;
+  status: string;
+  display_name?: string;
+  hotel_name: string;
+  plan: string;
+  hotel_status: string;
+  ota_hotel_id: number | null;
+}
+
+/** Pure policy helper kept exported so association rules have focused tests. */
+export function selectAuthorizedMktUser(
+  users: LocalMktAuthUser[],
+  otaUser: OtaAuthIdentity,
+): LocalMktAuthUser | null {
+  const ownedHotels = new Set(
+    otaUser.hotel_ids.filter((id) => Number.isSafeInteger(id) && id > 0),
+  );
+  return users.find((user) => {
+    const otaHotelId = Number(user.ota_hotel_id);
+    return user.status === 'active'
+      && user.hotel_status === 'active'
+      && (user.role === 'owner' || user.role === 'staff')
+      && Number(user.ota_owner_id) === otaUser.ota_owner_id
+      && Number.isSafeInteger(otaHotelId)
+      && otaHotelId > 0
+      && ownedHotels.has(otaHotelId);
+  }) || null;
+}
 
 function checkLoginRateLimit(ip: string): boolean {
   const now = Date.now();
@@ -32,16 +80,11 @@ function checkLoginRateLimit(ip: string): boolean {
  * 2. OTA email login: POST /login { email, password }
  *    - Verify credentials against OTA DB (hotel_owners table) — READ ONLY
  *    - Check mkt_permissions for access
- *    - Issue JWT with { hotelId, userId, role, email }
+ *    - Issue JWT with { hotelId, userId, otaHotelId, otaOwnerId, role, email }
  */
 
 /** Verify email+password against OTA DB (read-only, no writes) */
-async function verifyOtaCredentials(email: string, password: string): Promise<{
-  ota_owner_id: number;
-  full_name: string;
-  email: string;
-  hotel_ids: number[];
-} | null> {
+async function verifyOtaCredentials(email: string, password: string): Promise<OtaAuthIdentity | null> {
   const cfg = getOtaDbConfig();
   if (!cfg) return null;
 
@@ -109,11 +152,7 @@ router.post('/login', async (req, res) => {
       config.jwtSecret,
       { expiresIn: '30d' }
     );
-    res.cookie('auth', token, {
-      httpOnly: true,
-      sameSite: 'lax',
-      maxAge: 30 * 24 * 60 * 60 * 1000,
-    });
+    res.cookie('auth', token, authCookieOptions);
     return res.json({ ok: true, mode: 'admin' });
   }
 
@@ -126,24 +165,46 @@ router.post('/login', async (req, res) => {
         return res.status(401).json({ error: 'Email hoặc mật khẩu không đúng' });
       }
 
-      // Step 2: Check if user exists in MKT DB
-      let mktUser = getMktUser(email);
+      // Step 2: A local user is an authorization record, not just an email
+      // cache. Inspect inactive and stale rows as well so they can never fall
+      // through into auto-provisioning.
+      const localUsers = db.prepare(`
+        SELECT
+          u.*,
+          h.name AS hotel_name,
+          h.plan,
+          h.status AS hotel_status,
+          h.ota_hotel_id
+        FROM mkt_users u
+        JOIN mkt_hotels h ON h.id = u.hotel_id
+        WHERE lower(u.email) = lower(?)
+        ORDER BY u.id
+      `).all(otaUser.email) as LocalMktAuthUser[];
+      let mktUser = selectAuthorizedMktUser(localUsers, otaUser);
 
       if (!mktUser) {
+        if (localUsers.length > 0) {
+          return res.status(403).json({
+            error: 'Quyền truy cập Marketing không còn khớp với tài khoản OTA. Liên hệ quản trị Sonder.',
+          });
+        }
+
         // Check if there's an mkt_hotel linked to any of their OTA hotels
-        let hotelId: number | null = null;
+        let linkedHotel: { id: number; ota_hotel_id: number; name: string; plan: string } | null = null;
 
         for (const otaHotelId of otaUser.hotel_ids) {
           const linked = db.prepare(
-            `SELECT id FROM mkt_hotels WHERE ota_hotel_id = ? AND status = 'active'`
-          ).get(otaHotelId) as { id: number } | undefined;
+            `SELECT id, ota_hotel_id, name, plan
+               FROM mkt_hotels
+              WHERE ota_hotel_id = ? AND status = 'active'`
+          ).get(otaHotelId) as { id: number; ota_hotel_id: number; name: string; plan: string } | undefined;
           if (linked) {
-            hotelId = linked.id;
+            linkedHotel = linked;
             break;
           }
         }
 
-        if (!hotelId) {
+        if (!linkedHotel) {
           return res.status(403).json({
             error: 'Tài khoản chưa được cấp quyền sử dụng VP Marketing. Liên hệ admin.',
             ota_verified: true,
@@ -155,21 +216,21 @@ router.post('/login', async (req, res) => {
         const r = db.prepare(`
           INSERT INTO mkt_users (email, hotel_id, ota_owner_id, role, display_name, last_login, status, created_at, updated_at)
           VALUES (?, ?, ?, 'owner', ?, ?, 'active', ?, ?)
-        `).run(email, hotelId, otaUser.ota_owner_id, otaUser.full_name, now, now, now);
+        `).run(otaUser.email, linkedHotel.id, otaUser.ota_owner_id, otaUser.full_name, now, now, now);
 
         mktUser = {
           id: Number(r.lastInsertRowid),
-          email,
-          hotel_id: hotelId,
+          email: otaUser.email,
+          hotel_id: linkedHotel.id,
           role: 'owner',
           display_name: otaUser.full_name,
-          hotel_name: '',
-          plan: 'free',
+          hotel_name: linkedHotel.name,
+          plan: linkedHotel.plan,
           hotel_status: 'active',
+          ota_hotel_id: linkedHotel.ota_hotel_id,
+          status: 'active',
+          ota_owner_id: otaUser.ota_owner_id,
         };
-      } else {
-        // Update last_login
-        db.prepare(`UPDATE mkt_users SET last_login = ? WHERE id = ?`).run(Date.now(), mktUser.id);
       }
 
       // Step 3: Check hotel is active
@@ -177,12 +238,25 @@ router.post('/login', async (req, res) => {
         return res.status(403).json({ error: 'Khách sạn đang tạm ngừng. Liên hệ admin.' });
       }
 
+      const linkedOtaHotelId = Number(mktUser.ota_hotel_id);
+      if (!Number.isSafeInteger(linkedOtaHotelId) || linkedOtaHotelId <= 0
+          || !otaUser.hotel_ids.includes(linkedOtaHotelId)) {
+        return res.status(403).json({
+          error: 'Cơ sở Marketing không còn thuộc tài khoản OTA này. Liên hệ quản trị Sonder.',
+        });
+      }
+
+      // Update only after every mutable association has passed validation.
+      db.prepare(`UPDATE mkt_users SET last_login = ? WHERE id = ?`).run(Date.now(), mktUser.id);
+
       // Step 4: Issue JWT
       const token = jwt.sign(
         {
           admin: false,
           hotelId: mktUser.hotel_id,
           userId: mktUser.id,
+          otaHotelId: linkedOtaHotelId,
+          otaOwnerId: otaUser.ota_owner_id,
           role: mktUser.role || 'owner',
           email: mktUser.email,
         },
@@ -190,11 +264,7 @@ router.post('/login', async (req, res) => {
         { expiresIn: '30d' }
       );
 
-      res.cookie('auth', token, {
-        httpOnly: true,
-        sameSite: 'lax',
-        maxAge: 30 * 24 * 60 * 60 * 1000,
-      });
+      res.cookie('auth', token, authCookieOptions);
 
       return res.json({
         ok: true,
@@ -218,7 +288,19 @@ router.post('/login', async (req, res) => {
  * KS/SMB bất kỳ đăng ký trực tiếp, free trial 7 ngày, không cần admin approve.
  * Body: { email, password, hotel_name, phone?, industry?, website_url? }
  */
-router.post('/signup', async (req, res) => {
+/**
+ * P0 containment: VP Marketing is an internal Sonder back-office service.
+ * Keep the legacy signup implementation in place for now, but make it
+ * unreachable until an approved provisioning flow replaces self-signup.
+ */
+export function selfSignupDisabled(_req: Request, res: Response) {
+  return res.status(403).json({
+    error: 'Tu dang ky da tam khoa. Tai khoan chi duoc cap qua quan tri Sonder.',
+    code: 'SELF_SIGNUP_DISABLED',
+  });
+}
+
+router.post('/signup', selfSignupDisabled, async (req, res) => {
   try {
     const { email, password, hotel_name, phone, industry, website_url, ref_code } = req.body || {};
 
@@ -294,7 +376,7 @@ router.post('/signup', async (req, res) => {
       config.jwtSecret,
       { expiresIn: '30d' }
     );
-    res.cookie('auth', token, { httpOnly: true, sameSite: 'lax', maxAge: 30 * 24 * 3600 * 1000 });
+    res.cookie('auth', token, authCookieOptions);
 
     res.json({
       ok: true,
@@ -312,7 +394,7 @@ router.post('/signup', async (req, res) => {
 });
 
 /** LOGIN bằng email+password với password_hash (self-signup users) */
-router.post('/signin', async (req, res) => {
+router.post('/signin', selfSignupDisabled, async (req, res) => {
   try {
     const { email, password } = req.body || {};
     if (!email || !password) return res.status(400).json({ error: 'Thiếu email/password' });
@@ -336,7 +418,7 @@ router.post('/signin', async (req, res) => {
       config.jwtSecret,
       { expiresIn: '30d' }
     );
-    res.cookie('auth', token, { httpOnly: true, sameSite: 'lax', maxAge: 30 * 24 * 3600 * 1000 });
+    res.cookie('auth', token, authCookieOptions);
 
     res.json({
       ok: true, mode: 'self', hotel_name: user.hotel_name, plan: user.plan,
@@ -350,7 +432,11 @@ router.post('/signin', async (req, res) => {
 });
 
 router.post('/logout', (req, res) => {
-  res.clearCookie('auth');
+  res.clearCookie('auth', {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: config.nodeEnv === 'production',
+  });
   res.json({ ok: true });
 });
 
@@ -359,12 +445,14 @@ router.get('/me', (req, res) => {
   if (!token) return res.json({ authenticated: false });
   try {
     const payload = jwt.verify(token, config.jwtSecret) as any;
+    const user = liveAuthUserFromPayload(payload);
+    if (!user) return res.json({ authenticated: false });
     res.json({
       authenticated: true,
-      hotelId: payload.hotelId || 1,
-      role: payload.role || 'superadmin',
-      email: payload.email,
-      admin: payload.admin || false,
+      hotelId: user.hotelId,
+      role: user.role,
+      email: user.email,
+      admin: user.admin,
     });
   } catch {
     res.json({ authenticated: false });

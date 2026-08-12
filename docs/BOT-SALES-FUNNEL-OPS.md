@@ -65,7 +65,7 @@ TELEGRAM_BOT_TOKEN=...       # Global notify fallback
 SMTP_HOST=smtp.gmail.com
 SMTP_PORT=587
 SMTP_USER=sender@example.com
-SMTP_PASS=app-password
+SMTP_PASS=<set-in-secret-manager>
 SMTP_FROM="Sonder Bot <noreply@sondervn.com>"
 NOTIFY_EMAIL_TO=admin1@sondervn.com,admin2@sondervn.com
 ```
@@ -110,7 +110,7 @@ Full spec: `docs/OTA-RAW-API-SPEC.md`.
 ## 🎛 Admin Operations
 
 Login: `https://app.sondervn.com`
-Password: `fpwecCB6qVdI3Wpax3PNLY0P`
+Password: `[REDACTED - use secret manager]`
 
 ### Tab structure (relevant ones)
 1. **🔌 OTA Pipeline** — monitor raw ingestion, Qwen classifier, failed records

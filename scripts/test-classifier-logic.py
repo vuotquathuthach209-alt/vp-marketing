@@ -51,7 +51,7 @@ echo "=== Dashboard stats via API (use admin password) ==="
 # Login via admin mode (just password, no email)
 TOKEN=$(curl -s -X POST http://127.0.0.1:3000/auth/login \
   -H 'Content-Type: application/json' \
-  -d '{"password":"cCxEvKZ0J3Ee6NJG"}' -c /tmp/ck.txt | node -pe 'try { JSON.parse(require("fs").readFileSync("/dev/stdin")).mode || "" } catch { "" }' 2>/dev/null)
+  -d '{"password":"REDACTED_USE_VPS_PASSWORD_ENV"}' -c /tmp/ck.txt | node -pe 'try { JSON.parse(require("fs").readFileSync("/dev/stdin")).mode || "" } catch { "" }' 2>/dev/null)
 echo "Login mode: $TOKEN"
 
 echo ""

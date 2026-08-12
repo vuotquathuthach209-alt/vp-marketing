@@ -284,22 +284,22 @@ email_automation_enabled = true        ✅ (Phase 3G)
 ## 🔐 CREDENTIALS SHORTCUT (lưu Bitwarden)
 
 ```yaml
-Authelia: admin / Sonder@2026SSO!
+Authelia: admin / REDACTED_USE_ADMIN_PASSWORD_ENVSSO!
   → URL: https://auth.sondervn.com
   → Master gate cho mọi *.sondervn.com
 
-Chatwoot: admin@sondervn.com / Sonderyz_Us3SYI2U35EMB
+Chatwoot: admin@sondervn.com / REDACTED_USE_CHATWOOT_PASSWORD_ENV
   → URL: https://chat.sondervn.com
-  → API: JvHWnJ3QJXN669Qz1qBJAext
+  → API: REDACTED_USE_CHATWOOT_API_TOKEN_ENV
 
-Listmonk: admin / Sonder@Mail2026!
+Listmonk: admin / REDACTED_USE_LISTMONK_ADMIN_PASSWORD_ENV
   → URL: https://mail.sondervn.com
 
-Resend SMTP: re_UURq9rEg_4m12RfSPPzwXSrrykc4EiCWs
+Resend SMTP: REDACTED_USE_RESEND_API_KEY_ENV
   → Domain: sondervn.com (verified)
 
 VPS: root@103.82.193.74
-  → Password: cCxEvKZ0J3Ee6NJG
+  → Password: REDACTED_USE_VPS_PASSWORD_ENV
 ```
 
 ---

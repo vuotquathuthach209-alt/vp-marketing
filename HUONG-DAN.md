@@ -107,7 +107,7 @@ nano .env
 
 **Sửa các dòng sau:**
 ```env
-ADMIN_PASSWORD=MatKhauManhCuaBan123!@#
+ADMIN_PASSWORD=<generate-and-store-in-secret-manager>
 JWT_SECRET=mot-chuoi-random-dai-it-nhat-32-ky-tu-xyz-abc-123-def
 ```
 

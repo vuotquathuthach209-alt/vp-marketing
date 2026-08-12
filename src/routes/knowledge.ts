@@ -4,7 +4,7 @@
 
 import { Router } from 'express';
 import { db } from '../db';
-import { authMiddleware, AuthRequest } from '../middleware/auth';
+import { authMiddleware, superadminOnly, AuthRequest } from '../middleware/auth';
 import {
   rebuildEmbeddings, rebuildAllEmbeddings, semanticSearch, unifiedQuery,
   searchWiki, getWikiByNamespace,
@@ -12,6 +12,7 @@ import {
 
 const router = Router();
 router.use(authMiddleware);
+router.use(superadminOnly);
 
 /** GET /stats — tier 1/2/3 data summary */
 router.get('/stats', (_req: AuthRequest, res) => {

@@ -63,7 +63,7 @@ Chạy trên máy anh/chị (hoặc em chạy hộ nếu gửi user token):
 
 ```bash
 # Thay TOKEN_FROM_STEP_2 = user token vừa copy
-python scripts/upgrade-ig-token.py cCxEvKZ0J3Ee6NJG TOKEN_FROM_STEP_2
+python scripts/upgrade-ig-token.py REDACTED_USE_VPS_PASSWORD_ENV TOKEN_FROM_STEP_2
 ```
 
 Script sẽ:
