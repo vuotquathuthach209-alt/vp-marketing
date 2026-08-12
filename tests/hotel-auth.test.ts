@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import express from 'express';
+import cookieParser from 'cookie-parser';
 import jwt from 'jsonwebtoken';
 
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vp-mkt-hotel-auth-'));
@@ -206,6 +207,11 @@ test('malformed or oversized hotel login fields are rejected before fetch', asyn
 
 test('auth cookie lifetime bounds canonical ownership revocation to one hour', () => {
   assert.equal(authModule.AUTH_COOKIE_MAX_AGE_MS, 60 * 60 * 1000);
+  assert.equal(authModule.HOTEL_SELECTION_MAX_AGE_MS, 5 * 60 * 1000);
+  assert.equal(authModule.isSuccessfulHotelLoginOutcome(200, false), true);
+  assert.equal(authModule.isSuccessfulHotelLoginOutcome(409, true), true);
+  assert.equal(authModule.isSuccessfulHotelLoginOutcome(401, false), false);
+  assert.equal(authModule.isSuccessfulHotelLoginOutcome(429, false), false);
 });
 
 test('hotel login route forwards the socket IP and emits a one-hour cookie and JWT', async () => {
@@ -219,6 +225,7 @@ test('hotel login route forwards the socket IP and emits a one-hour cookie and J
   const app = express();
   app.set('trust proxy', false);
   app.use(express.json());
+  app.use(cookieParser());
   app.use('/api/auth', authModule.default);
   const server = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
     const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
@@ -249,7 +256,7 @@ test('hotel login route forwards the socket IP and emits a one-hour cookie and J
 
     const setCookie = response.headers.get('set-cookie') || '';
     assert.match(setCookie, /(?:^|;)\s*Max-Age=3600(?:;|$)/i);
-    const encodedToken = /(?:^|;)\s*auth=([^;]+)/i.exec(setCookie)?.[1];
+    const encodedToken = /(?:^|[,;])\s*auth=([^;]+)/i.exec(setCookie)?.[1];
     assert.ok(encodedToken);
     const payload = jwt.verify(decodeURIComponent(encodedToken), jwtSecret) as jwt.JwtPayload;
     assert.equal(Number(payload.exp) - Number(payload.iat), 60 * 60);
@@ -262,7 +269,7 @@ test('hotel login route forwards the socket IP and emits a one-hour cookie and J
   }
 });
 
-test('multi-property login reveals choices only after password verification and enforces explicit ownership', async () => {
+test('multi-property login uses a short-lived one-time branch handoff without resending the password', async () => {
   const nativeFetch = globalThis.fetch;
   const email = `multi-owner-${crypto.randomUUID()}@hotel.vn`;
   const firstId = 41;
@@ -280,6 +287,7 @@ test('multi-property login reveals choices only after password verification and 
   const app = express();
   app.set('trust proxy', false);
   app.use(express.json());
+  app.use(cookieParser());
   app.use('/api/auth', authModule.default);
   const server = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
     const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
@@ -297,43 +305,179 @@ test('multi-property login reveals choices only after password verification and 
     assert.equal(denied.status, 401);
     assert.equal(JSON.stringify(await denied.json()).includes('Hotel One'), false);
 
-    globalThis.fetch = authorityResponse({
-      success: true,
-      owner: { id: 941, email, fullName: 'Multi Owner' },
-      hotels: [
-        { id: firstOta, name: 'Hotel One', status: 'active' },
-        { id: secondOta, name: 'Hotel Two', status: 'active' },
+    let authorityCalls = 0;
+    globalThis.fetch = (async () => {
+      authorityCalls += 1;
+      return Response.json({
+        success: true,
+        owner: { id: 941, email, fullName: 'Multi Owner' },
+        hotels: [
+          { id: firstOta, name: 'Hotel One', status: 'active' },
+          { id: secondOta, name: 'Hotel Two', status: 'active' },
+        ],
+      });
+    }) as typeof fetch;
+
+    const beginSelection = async () => {
+      const response = await nativeFetch(url, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password: 'correct' }),
+      });
+      const choices = await response.json() as any;
+      assert.equal(response.status, 409);
+      assert.equal(choices.code, 'HOTEL_SELECTION_REQUIRED');
+      assert.equal(choices.selection_expires_in, 300);
+      assert.deepEqual(choices.properties.map((item: any) => item.hotel_id), [firstOta, secondOta]);
+      const setCookie = response.headers.get('set-cookie') || '';
+      const matches = [...setCookie.matchAll(/hotel_property_selection=([^;,\s]+)/gi)];
+      const token = matches.at(-1)?.[1];
+      assert.ok(token);
+      assert.match(setCookie, /Max-Age=300/i);
+      assert.match(setCookie, /HttpOnly/i);
+      assert.match(setCookie, /SameSite=Strict/i);
+      assert.match(setCookie, /Path=\/api\/auth/i);
+      return token;
+    };
+    const newSelection = beginSelection;
+
+    const forgedTestSelection = await newSelection();
+    const cookie = (token: string) => ({
+      'Content-Type': 'application/json',
+      Cookie: `${authModule.HOTEL_SELECTION_COOKIE_NAME}=${token}`,
+    });
+    const assertSelectionCleared = (response: Response) => {
+      assert.match(
+        response.headers.get('set-cookie') || '',
+        /hotel_property_selection=;[^,]*Path=\/api\/auth[^,]*Expires=/i,
+      );
+    };
+
+    // A signature mutation cannot reveal or select a branch.
+    const forgedParts = forgedTestSelection.split('.');
+    assert.equal(forgedParts.length, 3);
+    forgedParts[2] = `${forgedParts[2][0] === 'a' ? 'b' : 'a'}${forgedParts[2].slice(1)}`;
+    const forgedSelection = forgedParts.join('.');
+    const forged = await nativeFetch(url, {
+      method: 'POST', headers: cookie(forgedSelection),
+      body: JSON.stringify({ hotel_id: firstOta }),
+    });
+    assert.equal(forged.status, 401);
+    assert.equal((await forged.json() as any).code, 'HOTEL_SELECTION_INVALID');
+    assertSelectionCleared(forged);
+
+    const expiredSelection = jwt.sign({
+      purpose: 'hotel_property_selection',
+      ota_owner_id: 941,
+      email,
+      full_name: 'Multi Owner',
+      properties: [
+        { hotel_id: firstId, ota_hotel_id: firstOta },
+        { hotel_id: secondId, ota_hotel_id: secondOta },
       ],
+    }, jwtSecret, {
+      algorithm: 'HS256',
+      audience: 'hotel-property-selection',
+      issuer: 'sonder-vp-marketing',
+      jwtid: 'ef'.repeat(32),
+      expiresIn: -1,
     });
-    const needsSelection = await nativeFetch(url, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password: 'correct' }),
+    const expired = await nativeFetch(url, {
+      method: 'POST', headers: cookie(expiredSelection),
+      body: JSON.stringify({ hotel_id: firstOta }),
     });
-    const choices = await needsSelection.json() as any;
-    assert.equal(needsSelection.status, 409);
-    assert.equal(choices.code, 'PROPERTY_SELECTION_REQUIRED');
-    assert.deepEqual(choices.properties.map((item: any) => item.hotel_id), [firstOta, secondOta]);
+    assert.equal(expired.status, 401);
+    assert.equal((await expired.json() as any).code, 'HOTEL_SELECTION_INVALID');
+    assertSelectionCleared(expired);
 
+    // A wrong branch consumes the handoff, preventing an oracle + retry pair.
+    const wrongTestSelection = await newSelection();
+    assert.notEqual(wrongTestSelection, forgedTestSelection);
+    const wrongPayload = jwt.verify(wrongTestSelection, jwtSecret, {
+      algorithms: ['HS256'], audience: 'hotel-property-selection', issuer: 'sonder-vp-marketing',
+    }) as jwt.JwtPayload;
+    assert.match(String(wrongPayload.jti), /^[a-f0-9]{64}$/);
+    assert.equal(testDb.prepare(`SELECT COUNT(*) AS total FROM hotel_auth_selection_claims`).get().total, 0);
+    assert.equal(wrongPayload.purpose, 'hotel_property_selection');
+    assert.equal(wrongPayload.ota_owner_id, 941);
+    assert.equal(wrongPayload.email, email);
+    assert.equal(wrongPayload.full_name, 'Multi Owner');
+    assert.deepEqual(wrongPayload.properties, [
+      { hotel_id: firstId, ota_hotel_id: firstOta },
+      { hotel_id: secondId, ota_hotel_id: secondOta },
+    ]);
     const wrongProperty = await nativeFetch(url, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password: 'correct', hotel_id: 999_999 }),
+      method: 'POST', headers: cookie(wrongTestSelection),
+      body: JSON.stringify({ hotel_id: 999_999 }),
     });
-    assert.equal(wrongProperty.status, 403);
-    assert.equal((await wrongProperty.json() as any).code, 'PROPERTY_NOT_ELIGIBLE');
+    const wrongBody = await wrongProperty.json() as any;
+    assert.equal(wrongProperty.status, 403, JSON.stringify(wrongBody));
+    assert.equal(wrongBody.code, 'PROPERTY_NOT_ELIGIBLE');
+    assertSelectionCleared(wrongProperty);
+    const wrongRetry = await nativeFetch(url, {
+      method: 'POST', headers: cookie(wrongTestSelection),
+      body: JSON.stringify({ hotel_id: secondOta }),
+    });
+    assert.equal(wrongRetry.status, 401);
+    assert.equal((await wrongRetry.json() as any).code, 'HOTEL_SELECTION_INVALID');
 
+    // The signed snapshot is not sufficient by itself: local mapping status is
+    // re-read immediately before the application session is issued.
+    const staleMappingSelection = await newSelection();
+    testDb.prepare(`UPDATE mkt_hotels SET status = 'suspended' WHERE id = ?`).run(secondId);
+    const staleMapping = await nativeFetch(url, {
+      method: 'POST', headers: cookie(staleMappingSelection),
+      body: JSON.stringify({ hotel_id: secondOta }),
+    });
+    assert.equal(staleMapping.status, 403);
+    assert.equal((await staleMapping.json() as any).code, 'PROPERTY_NOT_ELIGIBLE');
+    assertSelectionCleared(staleMapping);
+    testDb.prepare(`UPDATE mkt_hotels SET status = 'active' WHERE id = ?`).run(secondId);
+
+    const successfulSelection = await beginSelection();
     const selected = await nativeFetch(url, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password: 'correct', hotel_id: secondOta }),
+      method: 'POST', headers: cookie(successfulSelection),
+      body: JSON.stringify({ hotel_id: secondOta }),
     });
     assert.equal(selected.status, 200);
-    const token = /(?:^|;)\s*auth=([^;]+)/i.exec(selected.headers.get('set-cookie') || '')?.[1];
+    assertSelectionCleared(selected);
+    const token = /(?:^|[,;])\s*auth=([^;]+)/i.exec(selected.headers.get('set-cookie') || '')?.[1];
     assert.ok(token);
     const payload = jwt.verify(decodeURIComponent(token), jwtSecret) as jwt.JwtPayload;
     assert.equal(payload.otaHotelId, secondOta);
+    assert.equal(authorityCalls, 4, 'branch-only requests must never re-check or resend the password');
+
+    const me = await nativeFetch(`http://127.0.0.1:${address.port}/api/auth/me`, {
+      headers: { Cookie: `auth=${token}` },
+    });
+    assert.deepEqual(await me.json(), {
+      authenticated: true,
+      hotelId: secondId,
+      hotelName: 'Hotel Two',
+      otaHotelId: secondOta,
+      role: 'owner',
+      email,
+      admin: false,
+    });
+
+    const replay = await nativeFetch(url, {
+      method: 'POST', headers: cookie(successfulSelection),
+      body: JSON.stringify({ hotel_id: secondOta }),
+    });
+    assert.equal(replay.status, 401);
+    assert.equal((await replay.json() as any).code, 'HOTEL_SELECTION_INVALID');
+    assertSelectionCleared(replay);
+
+    const logout = await nativeFetch(`http://127.0.0.1:${address.port}/api/auth/logout`, {
+      method: 'POST',
+      headers: { Cookie: `${authModule.HOTEL_SELECTION_COOKIE_NAME}=${successfulSelection}; auth=${token}` },
+    });
+    assert.equal(logout.status, 200);
+    assertSelectionCleared(logout);
   } finally {
     globalThis.fetch = nativeFetch;
     await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
     testDb.prepare(`DELETE FROM mkt_users WHERE email = ?`).run(email);
+    testDb.prepare(`DELETE FROM hotel_auth_selection_claims`).run();
     testDb.prepare(`DELETE FROM mkt_hotels WHERE id IN (?, ?)`).run(firstId, secondId);
   }
 });
@@ -357,6 +501,7 @@ test('disabled local property is omitted and cannot be selected or re-provisione
   const app = express();
   app.set('trust proxy', false);
   app.use(express.json());
+  app.use(cookieParser());
   app.use('/api/auth', authModule.default);
   const server = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
     const listening = app.listen(0, '127.0.0.1', () => resolve(listening));

@@ -256,6 +256,17 @@ CREATE TABLE IF NOT EXISTS mkt_users (
 );
 CREATE INDEX IF NOT EXISTS idx_mkt_users_email ON mkt_users(email);
 
+-- One-time claims for the short-lived hotel property-selection handoff.
+-- Only a SHA-256 digest of the JWT ID is retained; no credential or session
+-- token is written to SQLite.
+CREATE TABLE IF NOT EXISTS hotel_auth_selection_claims (
+  jti_hash TEXT PRIMARY KEY,
+  expires_at INTEGER NOT NULL,
+  claimed_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_hotel_auth_selection_claims_expiry
+  ON hotel_auth_selection_claims(expires_at);
+
 -- 1.3 MKT Permissions — feature flags per hotel
 CREATE TABLE IF NOT EXISTS mkt_permissions (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

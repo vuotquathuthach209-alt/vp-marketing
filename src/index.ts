@@ -4,7 +4,7 @@ import path from 'path';
 import rateLimit from 'express-rate-limit';
 import { assertSecureRuntimeConfig, config } from './config';
 import './db';
-import authRoutes from './routes/auth';
+import authRoutes, { isSuccessfulHotelLoginOutcome } from './routes/auth';
 import dataDeletionRouter from './routes/data-deletion';
 import occupancyRouter from './routes/occupancy';
 import channelConnectionsRouter from './routes/channel-connections';
@@ -48,6 +48,14 @@ const loginLimiter = rateLimit({
   message: { error: 'Quá nhiều lần đăng nhập. Thử lại sau 15 phút.' },
   standardHeaders: true,
   legacyHeaders: false,
+  // Credential failures remain counted. A verified first step (409 requiring
+  // property choice) and a completed second step are authenticated outcomes,
+  // so undo their provisional hit after the response finishes.
+  skipSuccessfulRequests: true,
+  requestWasSuccessful: (_req, res) => isSuccessfulHotelLoginOutcome(
+    res.statusCode,
+    res.locals.hotelAuthSucceeded === true,
+  ),
 });
 const webhookLimiter = rateLimit({
   windowMs: 60 * 1000,

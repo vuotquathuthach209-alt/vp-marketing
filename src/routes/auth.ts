@@ -20,6 +20,23 @@ const authCookieOptions = {
   maxAge: AUTH_COOKIE_MAX_AGE_MS,
 };
 
+export const HOTEL_SELECTION_COOKIE_NAME = 'hotel_property_selection';
+export const HOTEL_SELECTION_MAX_AGE_MS = 5 * 60 * 1000;
+const HOTEL_SELECTION_ISSUER = 'sonder-vp-marketing';
+const HOTEL_SELECTION_AUDIENCE = 'hotel-property-selection';
+const hotelSelectionCookieOptions = {
+  httpOnly: true,
+  sameSite: 'strict' as const,
+  secure: config.nodeEnv === 'production',
+  maxAge: HOTEL_SELECTION_MAX_AGE_MS,
+  path: '/api/auth',
+};
+
+/** Express-rate-limit hook: ordinary success and verified selection control flow do not spend guesses. */
+export function isSuccessfulHotelLoginOutcome(statusCode: number, authenticatedOutcome: boolean): boolean {
+  return statusCode < 400 || authenticatedOutcome;
+}
+
 const HOTEL_AUTH_ENDPOINT = 'https://sondervn.com/api/internal/marketing-auth/verify';
 const HOTEL_AUTH_RESPONSE_LIMIT_BYTES = 64 * 1024;
 const HOTEL_EMAIL_MAX_LENGTH = 254;
@@ -90,6 +107,127 @@ interface LinkedMktHotel {
   ota_hotel_id: number;
   name: string;
   plan: string;
+}
+
+interface HotelSelectionScope {
+  hotel_id: number;
+  ota_hotel_id: number;
+}
+
+interface HotelSelectionPayload extends jwt.JwtPayload {
+  purpose: 'hotel_property_selection';
+  ota_owner_id: number;
+  email: string;
+  full_name: string;
+  properties: HotelSelectionScope[];
+  jti: string;
+  exp: number;
+}
+
+function clearHotelSelection(res: Response) {
+  res.clearCookie(HOTEL_SELECTION_COOKIE_NAME, {
+    httpOnly: hotelSelectionCookieOptions.httpOnly,
+    sameSite: hotelSelectionCookieOptions.sameSite,
+    secure: hotelSelectionCookieOptions.secure,
+    path: hotelSelectionCookieOptions.path,
+  });
+}
+
+function issueHotelSelection(
+  res: Response,
+  otaUser: OtaAuthIdentity,
+  linkedHotels: LinkedMktHotel[],
+) {
+  const token = jwt.sign(
+    {
+      purpose: 'hotel_property_selection',
+      ota_owner_id: otaUser.ota_owner_id,
+      email: otaUser.email,
+      full_name: otaUser.full_name,
+      properties: linkedHotels.map((hotel) => ({
+        hotel_id: hotel.id,
+        ota_hotel_id: hotel.ota_hotel_id,
+      })),
+    },
+    config.jwtSecret,
+    {
+      algorithm: 'HS256',
+      audience: HOTEL_SELECTION_AUDIENCE,
+      issuer: HOTEL_SELECTION_ISSUER,
+      jwtid: crypto.randomBytes(32).toString('hex'),
+      expiresIn: Math.floor(HOTEL_SELECTION_MAX_AGE_MS / 1000),
+    },
+  );
+  res.cookie(HOTEL_SELECTION_COOKIE_NAME, token, hotelSelectionCookieOptions);
+}
+
+function verifiedHotelSelection(rawToken: unknown): HotelSelectionPayload {
+  if (typeof rawToken !== 'string' || rawToken.length < 1 || rawToken.length > 8192) {
+    throw new HotelAuthorityError(401, 'HOTEL_SELECTION_INVALID');
+  }
+  let decoded: string | jwt.JwtPayload;
+  try {
+    decoded = jwt.verify(rawToken, config.jwtSecret, {
+      algorithms: ['HS256'],
+      audience: HOTEL_SELECTION_AUDIENCE,
+      issuer: HOTEL_SELECTION_ISSUER,
+    });
+  } catch {
+    throw new HotelAuthorityError(401, 'HOTEL_SELECTION_INVALID');
+  }
+  if (!decoded || typeof decoded === 'string'
+      || decoded.purpose !== 'hotel_property_selection'
+      || !Number.isSafeInteger(decoded.ota_owner_id) || Number(decoded.ota_owner_id) <= 0
+      || typeof decoded.email !== 'string' || normalizedHotelEmail(decoded.email) !== decoded.email
+      || typeof decoded.full_name !== 'string' || !decoded.full_name.trim()
+      || decoded.full_name.trim().length > HOTEL_NAME_MAX_LENGTH
+      || typeof decoded.jti !== 'string' || !/^[a-f0-9]{64}$/i.test(decoded.jti)
+      || !Number.isSafeInteger(decoded.exp) || Number(decoded.exp) <= 0
+      || !Array.isArray(decoded.properties)
+      || decoded.properties.length < 2 || decoded.properties.length > 100) {
+    throw new HotelAuthorityError(401, 'HOTEL_SELECTION_INVALID');
+  }
+  const properties: HotelSelectionScope[] = [];
+  const localIds = new Set<number>();
+  const otaIds = new Set<number>();
+  for (const raw of decoded.properties) {
+    if (!raw || typeof raw !== 'object'
+        || !Number.isSafeInteger(raw.hotel_id) || Number(raw.hotel_id) <= 0
+        || !Number.isSafeInteger(raw.ota_hotel_id) || Number(raw.ota_hotel_id) <= 0
+        || localIds.has(Number(raw.hotel_id)) || otaIds.has(Number(raw.ota_hotel_id))) {
+      throw new HotelAuthorityError(401, 'HOTEL_SELECTION_INVALID');
+    }
+    const scope = { hotel_id: Number(raw.hotel_id), ota_hotel_id: Number(raw.ota_hotel_id) };
+    properties.push(scope);
+    localIds.add(scope.hotel_id);
+    otaIds.add(scope.ota_hotel_id);
+  }
+  return {
+    ...decoded,
+    purpose: 'hotel_property_selection',
+    ota_owner_id: Number(decoded.ota_owner_id),
+    email: decoded.email,
+    full_name: decoded.full_name.trim(),
+    properties,
+    jti: decoded.jti,
+    exp: Number(decoded.exp),
+  } as HotelSelectionPayload;
+}
+
+/** Atomically consumes the selection JWT ID so a copied cookie cannot replay. */
+function claimHotelSelection(payload: HotelSelectionPayload): boolean {
+  const now = Date.now();
+  const expiresAt = payload.exp * 1000;
+  if (!Number.isSafeInteger(expiresAt) || expiresAt <= now) return false;
+  const jtiHash = crypto.createHash('sha256').update(payload.jti).digest('hex');
+  return db.transaction(() => {
+    db.prepare(`DELETE FROM hotel_auth_selection_claims WHERE expires_at <= ?`).run(now);
+    const claimed = db.prepare(`
+      INSERT OR IGNORE INTO hotel_auth_selection_claims (jti_hash, expires_at, claimed_at)
+      VALUES (?, ?, ?)
+    `).run(jtiHash, expiresAt, now);
+    return claimed.changes === 1;
+  })();
 }
 
 function requestedOtaHotelId(body: Record<string, unknown>): number | undefined {
@@ -165,6 +303,62 @@ export function provisionAuthorizedMktUser(
     if (!authorized) throw new HotelAuthorityError(403, 'HOTEL_LOCAL_ACCESS_MISMATCH');
     return authorized;
   })();
+}
+
+function finishHotelLogin(
+  res: Response,
+  mktUser: LocalMktAuthUser,
+  otaUser: OtaAuthIdentity,
+) {
+  if (mktUser.hotel_status !== 'active') {
+    throw new HotelAuthorityError(403, 'HOTEL_LOCAL_ACCESS_MISMATCH');
+  }
+  const linkedOtaHotelId = Number(mktUser.ota_hotel_id);
+  if (!Number.isSafeInteger(linkedOtaHotelId) || linkedOtaHotelId <= 0
+      || !otaUser.hotel_ids.includes(linkedOtaHotelId)) {
+    throw new HotelAuthorityError(403, 'HOTEL_LOCAL_ACCESS_MISMATCH');
+  }
+
+  db.prepare(`UPDATE mkt_users SET last_login = ? WHERE id = ?`).run(Date.now(), mktUser.id);
+  const token = jwt.sign(
+    {
+      admin: false,
+      hotelId: mktUser.hotel_id,
+      userId: mktUser.id,
+      otaHotelId: linkedOtaHotelId,
+      otaOwnerId: otaUser.ota_owner_id,
+      role: mktUser.role || 'owner',
+      email: mktUser.email,
+    },
+    config.jwtSecret,
+    { expiresIn: '1h' },
+  );
+  clearHotelSelection(res);
+  res.cookie('auth', token, authCookieOptions);
+  res.locals.hotelAuthSucceeded = true;
+  return res.json({
+    ok: true,
+    mode: 'hotel',
+    hotel_name: mktUser.hotel_name,
+    plan: mktUser.plan,
+    role: mktUser.role,
+  });
+}
+
+function respondHotelAuthorityError(res: Response, error: HotelAuthorityError) {
+  clearHotelSelection(res);
+  const message = error.message === 'HOTEL_SELECTION_INVALID'
+    ? 'Phiên chọn cơ sở đã hết hạn hoặc không hợp lệ. Vui lòng đăng nhập lại.'
+    : error.message === 'PROPERTY_NOT_ELIGIBLE'
+      ? 'Cơ sở đã chọn không được cấp quyền Marketing cho tài khoản này.'
+      : error.status === 400
+        ? 'Dữ liệu đăng nhập không hợp lệ.'
+        : error.status === 403
+          ? 'Tài khoản khách sạn chưa đủ điều kiện sử dụng Marketing. Vui lòng liên hệ quản trị Sonder.'
+          : error.status === 429
+            ? 'Quá nhiều lần đăng nhập. Vui lòng thử lại sau.'
+            : 'Dịch vụ xác thực Sonder đang tạm thời không khả dụng. Vui lòng thử lại.';
+  return res.status(error.status).json({ error: message, code: error.message });
 }
 
 function hotelAuthorityUrl(env: NodeJS.ProcessEnv): URL {
@@ -312,6 +506,64 @@ router.post('/login', async (req, res) => {
   const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
   const { password, email } = body;
   const hasEmailField = Object.prototype.hasOwnProperty.call(body, 'email');
+  const hasPasswordField = Object.prototype.hasOwnProperty.call(body, 'password');
+  const hasHotelField = Object.prototype.hasOwnProperty.call(body, 'hotel_id');
+
+  // Step 2 of a multi-property hotel login. The password was already checked
+  // in step 1; the browser now presents only the short-lived HttpOnly handoff
+  // cookie and the selected canonical property ID.
+  if (hasHotelField && !hasEmailField && !hasPasswordField) {
+    clearHotelSelection(res);
+    try {
+      const selectedOtaHotelId = requestedOtaHotelId(body);
+      if (selectedOtaHotelId === undefined) {
+        throw new HotelAuthorityError(400, 'HOTEL_AUTH_INPUT_INVALID');
+      }
+      const selection = verifiedHotelSelection(req.cookies?.[HOTEL_SELECTION_COOKIE_NAME]);
+      // Consume before resolving the submitted property. A wrong-property
+      // attempt therefore cannot probe then replay the same verified handoff.
+      if (!claimHotelSelection(selection)) {
+        throw new HotelAuthorityError(401, 'HOTEL_SELECTION_INVALID');
+      }
+      const scope = selection.properties.find((item) => item.ota_hotel_id === selectedOtaHotelId);
+      if (!scope) throw new HotelAuthorityError(403, 'PROPERTY_NOT_ELIGIBLE');
+
+      const linkedHotel = db.prepare(`
+        SELECT id, ota_hotel_id, name, plan
+          FROM mkt_hotels
+         WHERE id = ? AND ota_hotel_id = ? AND status = 'active'
+         LIMIT 1
+      `).get(scope.hotel_id, scope.ota_hotel_id) as LinkedMktHotel | undefined;
+      if (!linkedHotel) throw new HotelAuthorityError(403, 'PROPERTY_NOT_ELIGIBLE');
+
+      const otaUser: OtaAuthIdentity = {
+        ota_owner_id: selection.ota_owner_id,
+        full_name: selection.full_name,
+        email: selection.email,
+        hotel_ids: selection.properties.map((item) => item.ota_hotel_id),
+        hotels: selection.properties.map((item) => ({
+          id: item.ota_hotel_id,
+          name: item.ota_hotel_id === linkedHotel.ota_hotel_id ? linkedHotel.name : 'Authorized property',
+          status: 'active',
+        })),
+      };
+      const existing = loadLocalMktUsers(otaUser.email)
+        .filter((user) => Number(user.hotel_id) === linkedHotel.id);
+      const mktUser = selectAuthorizedMktUser(existing, otaUser, linkedHotel.ota_hotel_id)
+        || provisionAuthorizedMktUser(otaUser, linkedHotel);
+      return finishHotelLogin(res, mktUser, otaUser);
+    } catch (error: any) {
+      if (error instanceof HotelAuthorityError) return respondHotelAuthorityError(res, error);
+      console.error('[auth] property selection error:', error);
+      return res.status(500).json({
+        error: 'Đăng nhập thất bại. Vui lòng đăng nhập lại.',
+        code: 'HOTEL_SELECTION_FAILED',
+      });
+    }
+  }
+
+  // Any new credential/admin attempt supersedes a stale property handoff.
+  clearHotelSelection(res);
 
   // Mode 1: Admin password (backward compat / superadmin)
   if (!hasEmailField && typeof password === 'string') {
@@ -361,13 +613,17 @@ router.post('/login', async (req, res) => {
           });
         }
       } else if (accessibleHotels.length > 1) {
+        issueHotelSelection(res, otaUser, accessibleHotels);
+        // This is authenticated control flow, not a failed login attempt.
+        res.locals.hotelAuthSucceeded = true;
         return res.status(409).json({
           error: 'Tài khoản có nhiều cơ sở. Vui lòng chọn cơ sở cần quản lý.',
-          code: 'PROPERTY_SELECTION_REQUIRED',
+          code: 'HOTEL_SELECTION_REQUIRED',
           properties: accessibleHotels.map((hotel) => ({
             hotel_id: hotel.ota_hotel_id,
             name: hotel.name,
           })),
+          selection_expires_in: Math.floor(HOTEL_SELECTION_MAX_AGE_MS / 1000),
         });
       } else {
         [linkedHotel] = accessibleHotels;
@@ -389,56 +645,10 @@ router.post('/login', async (req, res) => {
         linkedHotel.ota_hotel_id,
       ) || provisionAuthorizedMktUser(otaUser, linkedHotel);
 
-      // Step 3: Check hotel is active
-      if (mktUser.hotel_status !== 'active') {
-        return res.status(403).json({ error: 'Khách sạn đang tạm ngừng. Liên hệ admin.' });
-      }
-
-      const linkedOtaHotelId = Number(mktUser.ota_hotel_id);
-      if (!Number.isSafeInteger(linkedOtaHotelId) || linkedOtaHotelId <= 0
-          || !otaUser.hotel_ids.includes(linkedOtaHotelId)) {
-        return res.status(403).json({
-          error: 'Cơ sở Marketing không còn thuộc tài khoản OTA này. Liên hệ quản trị Sonder.',
-        });
-      }
-
-      // Update only after every mutable association has passed validation.
-      db.prepare(`UPDATE mkt_users SET last_login = ? WHERE id = ?`).run(Date.now(), mktUser.id);
-
-      // Step 4: Issue JWT
-      const token = jwt.sign(
-        {
-          admin: false,
-          hotelId: mktUser.hotel_id,
-          userId: mktUser.id,
-          otaHotelId: linkedOtaHotelId,
-          otaOwnerId: otaUser.ota_owner_id,
-          role: mktUser.role || 'owner',
-          email: mktUser.email,
-        },
-        config.jwtSecret,
-        { expiresIn: '1h' }
-      );
-
-      res.cookie('auth', token, authCookieOptions);
-
-      return res.json({
-        ok: true,
-        mode: 'hotel',
-        hotel_name: mktUser.hotel_name,
-        plan: mktUser.plan,
-        role: mktUser.role,
-      });
+      return finishHotelLogin(res, mktUser, otaUser);
     } catch (e: any) {
       if (e instanceof HotelAuthorityError) {
-        const message = e.status === 400
-          ? 'Dữ liệu đăng nhập không hợp lệ.'
-          : e.status === 403
-            ? 'Tài khoản khách sạn chưa đủ điều kiện sử dụng Marketing. Vui lòng liên hệ quản trị Sonder.'
-          : e.status === 429
-            ? 'Quá nhiều lần đăng nhập. Vui lòng thử lại sau.'
-            : 'Dịch vụ xác thực Sonder đang tạm thời không khả dụng. Vui lòng thử lại.';
-        return res.status(e.status).json({ error: message, code: e.message });
+        return respondHotelAuthorityError(res, e);
       }
       // v23: don't leak internal error details to client
       console.error('[auth] login error:', e);
@@ -598,6 +808,7 @@ router.post('/signin', selfSignupDisabled, async (req, res) => {
 });
 
 router.post('/logout', (req, res) => {
+  clearHotelSelection(res);
   res.clearCookie('auth', {
     httpOnly: true,
     sameSite: 'lax',
@@ -613,9 +824,20 @@ router.get('/me', (req, res) => {
     const payload = jwt.verify(token, config.jwtSecret) as any;
     const user = liveAuthUserFromPayload(payload);
     if (!user) return res.json({ authenticated: false });
+    const hotel = db.prepare(`
+      SELECT name, ota_hotel_id
+        FROM mkt_hotels
+       WHERE id = ? AND status = 'active'
+       LIMIT 1
+    `).get(user.hotelId) as { name?: string; ota_hotel_id?: number | null } | undefined;
+    if (!user.admin && (!hotel || Number(hotel.ota_hotel_id) !== user.otaHotelId)) {
+      return res.json({ authenticated: false });
+    }
     res.json({
       authenticated: true,
       hotelId: user.hotelId,
+      hotelName: hotel?.name || (user.admin ? 'Quản trị hệ thống' : undefined),
+      otaHotelId: user.otaHotelId,
       role: user.role,
       email: user.email,
       admin: user.admin,

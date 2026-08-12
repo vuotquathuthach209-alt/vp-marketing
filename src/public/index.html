@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/style.css?v=revenue-desk-v1" />
+  <link rel="stylesheet" href="/style.css?v=revenue-desk-v2" />
 </head>
 <body>
   <div id="login-view" class="login-shell hidden">
@@ -27,20 +27,26 @@
       <form id="login-form" novalidate>
         <input id="login-mode" type="hidden" value="hotel" />
         <div id="login-hotel-fields">
-          <label for="login-email">Email tài khoản Sonder</label>
-          <input id="login-email" type="email" autocomplete="username" placeholder="ten@khachsan.vn" />
-          <label for="login-hotel-password">Mật khẩu</label>
-          <input id="login-hotel-password" type="password" autocomplete="current-password" placeholder="Nhập mật khẩu" />
-          <div id="login-property-fields" class="hidden">
-            <label for="login-property">Cơ sở cần quản lý</label>
-            <select id="login-property"></select>
+          <div id="login-credentials-fields">
+            <label for="login-email">Email tài khoản Sonder</label>
+            <input id="login-email" type="email" autocomplete="username" placeholder="ten@khachsan.vn" />
+            <label for="login-hotel-password">Mật khẩu</label>
+            <input id="login-hotel-password" type="password" autocomplete="current-password" placeholder="Nhập mật khẩu" />
+          </div>
+          <div id="login-property-fields" class="property-selection hidden">
+            <p class="eyebrow">Chọn chi nhánh</p>
+            <label for="login-property">Anh muốn vào chi nhánh nào?</label>
+            <select id="login-property" required>
+              <option value="" selected disabled>Chọn chi nhánh…</option>
+            </select>
+            <button id="login-change-account" class="account-change-button" type="button">Dùng tài khoản khác</button>
           </div>
         </div>
         <div id="login-admin-fields" class="hidden">
           <label for="login-password">Mật khẩu quản trị</label>
           <input id="login-password" type="password" autocomplete="current-password" placeholder="Nhập mật khẩu quản trị" />
         </div>
-        <button id="login-submit" class="primary-button full" type="submit">Đăng nhập</button>
+        <button id="login-submit" class="primary-button full" type="submit">Xác thực tài khoản</button>
         <p id="login-error" class="error-text hidden" role="alert"></p>
       </form>
     </main>
@@ -181,6 +187,6 @@
     </main>
   </div>
 
-  <script src="/app.js?v=revenue-desk-v1"></script>
+  <script src="/app.js?v=revenue-desk-v2"></script>
 </body>
 </html>

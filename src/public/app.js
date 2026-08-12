@@ -52,6 +52,7 @@ function setLoginMode(mode) {
 }
 
 function showLogin() {
+  resetPropertySelection();
   show(document.getElementById('login-view'), true);
   show(document.getElementById('app-view'), false);
 }
@@ -59,8 +60,61 @@ function showLogin() {
 function resetPropertySelection() {
   const wrapper = document.getElementById('login-property-fields');
   const select = document.getElementById('login-property');
-  if (select) select.replaceChildren();
+  const credentials = document.getElementById('login-credentials-fields');
+  const password = document.getElementById('login-hotel-password');
+  const email = document.getElementById('login-email');
+  const submit = document.getElementById('login-submit');
+  if (select) {
+    const placeholder = document.createElement('option');
+    placeholder.value = '';
+    placeholder.textContent = 'Chọn chi nhánh…';
+    placeholder.disabled = true;
+    placeholder.selected = true;
+    select.replaceChildren(placeholder);
+    select.required = false;
+  }
+  if (password) password.value = '';
+  if (password) password.required = document.getElementById('login-mode').value === 'hotel';
+  if (email) email.required = document.getElementById('login-mode').value === 'hotel';
+  show(credentials, true);
   show(wrapper, false);
+  if (submit) {
+    submit.textContent = 'Xác thực tài khoản';
+    submit.disabled = false;
+  }
+}
+
+function showPropertySelection(properties) {
+  const wrapper = document.getElementById('login-property-fields');
+  const select = document.getElementById('login-property');
+  const password = document.getElementById('login-hotel-password');
+  const submit = document.getElementById('login-submit');
+  const placeholder = document.createElement('option');
+  placeholder.value = '';
+  placeholder.textContent = 'Chọn chi nhánh…';
+  placeholder.disabled = true;
+  placeholder.selected = true;
+  const validProperties = properties.filter((item) => Number.isSafeInteger(Number(item?.hotel_id))
+    && Number(item.hotel_id) > 0
+    && typeof item?.name === 'string'
+    && item.name.trim());
+  const options = validProperties.map((item) => {
+    const option = document.createElement('option');
+    option.value = String(item.hotel_id);
+    option.textContent = item.name.trim();
+    return option;
+  });
+  select.replaceChildren(placeholder, ...options);
+  select.required = true;
+  password.value = '';
+  password.required = false;
+  document.getElementById('login-email').required = false;
+  show(document.getElementById('login-credentials-fields'), false);
+  show(wrapper, true);
+  submit.textContent = 'Vào chi nhánh';
+  submit.disabled = true;
+  select.focus();
+  return options.length > 0;
 }
 
 function resetDashboardData() {
@@ -105,7 +159,9 @@ function showApp() {
   show(document.getElementById('app-view'), true);
   const admin = state.user?.role === 'superadmin';
   document.querySelectorAll('.admin-only').forEach((element) => show(element, admin));
-  const label = admin ? 'Quản trị hệ thống' : (state.user?.email || 'Cơ sở hiện tại');
+  const label = admin
+    ? 'Quản trị hệ thống'
+    : (state.user?.hotelName || state.user?.email || 'Cơ sở hiện tại');
   document.getElementById('sidebar-user').textContent = label;
   switchTab('attention');
   void refreshAll();
@@ -123,6 +179,7 @@ async function checkAuth() {
       role: result.role || (result.admin ? 'superadmin' : 'owner'),
       email: result.email || '',
       hotelId: Number(result.hotelId) || null,
+      hotelName: result.hotelName || '',
     };
     showApp();
   } catch {
@@ -378,7 +435,10 @@ async function loadMetaAssetSelection() {
 
 function channelActionHint(item) {
   if (!canManageChannels()) return 'Chỉ chủ sở hữu hoặc quản trị viên có thể kết nối kênh.';
-  if (item.configured !== true) return 'Ứng dụng Meta chưa được cấu hình trên máy chủ.';
+  if (item.configured !== true) {
+    const providerName = item.display_name || item.provider || 'Nền tảng';
+    return `Ứng dụng ${providerName} chưa được cấu hình trên máy chủ.`;
+  }
   if (!isConnectionReady(item)) return 'OAuth chính thức chưa sẵn sàng hoặc chưa được nền tảng phê duyệt.';
   return 'Sonder sẽ chuyển sang trang đăng nhập chính thức; không yêu cầu mật khẩu hoặc token.';
 }
@@ -721,37 +781,73 @@ document.getElementById('login-form').addEventListener('submit', async (event) =
   submit.disabled = true;
   try {
     const property = document.getElementById('login-property');
+    const selectingProperty = mode === 'hotel'
+      && !document.getElementById('login-property-fields').classList.contains('hidden');
+    if (selectingProperty && !property.value) {
+      error.className = 'error-text';
+      error.textContent = 'Vui lòng chọn một chi nhánh để tiếp tục.';
+      show(error, true);
+      property.focus();
+      return;
+    }
     const body = mode === 'admin'
       ? { password: document.getElementById('login-password').value }
-      : {
-          email: document.getElementById('login-email').value.trim(),
-          password: document.getElementById('login-hotel-password').value,
-          ...(property && property.value ? { hotel_id: Number(property.value) } : {}),
-        };
+      : property && property.value
+        ? { hotel_id: Number(property.value) }
+        : {
+            email: document.getElementById('login-email').value.trim(),
+            password: document.getElementById('login-hotel-password').value,
+          };
     await api('/auth/login', { method: 'POST', body: JSON.stringify(body) });
     await checkAuth();
   } catch (loginError) {
-    if (loginError.code === 'PROPERTY_SELECTION_REQUIRED' && Array.isArray(loginError.properties)) {
-      const property = document.getElementById('login-property');
-      property.replaceChildren(...loginError.properties.map((item) => {
-        const option = document.createElement('option');
-        option.value = String(item.hotel_id);
-        option.textContent = item.name;
-        return option;
-      }));
-      show(document.getElementById('login-property-fields'), true);
-      error.textContent = 'Vui lòng chọn cơ sở rồi đăng nhập lại.';
+    if (['HOTEL_SELECTION_REQUIRED', 'PROPERTY_SELECTION_REQUIRED'].includes(loginError.code)
+        && Array.isArray(loginError.properties)) {
+      if (!showPropertySelection(loginError.properties)) {
+        resetPropertySelection();
+        error.textContent = 'Không tìm thấy chi nhánh hợp lệ. Vui lòng liên hệ quản trị Sonder.';
+        show(error, true);
+        return;
+      }
+      error.textContent = 'Tài khoản hợp lệ. Vui lòng chọn một chi nhánh để tiếp tục.';
+      error.className = 'selection-text';
+      return;
+    }
+    if (property && property.value && [
+      'HOTEL_SELECTION_INVALID',
+      'HOTEL_SELECTION_EXPIRED',
+      'PROPERTY_NOT_ELIGIBLE',
+      'HOTEL_SELECTION_FAILED',
+    ].includes(loginError.code)) {
+      resetPropertySelection();
+      error.className = 'error-text';
+      error.textContent = 'Phiên chọn chi nhánh không còn hiệu lực. Vui lòng xác thực lại tài khoản.';
       show(error, true);
       return;
     }
+    error.className = 'error-text';
     error.textContent = loginError.message;
     show(error, true);
   } finally {
-    submit.disabled = false;
+    const propertyFields = document.getElementById('login-property-fields');
+    const property = document.getElementById('login-property');
+    const awaitingProperty = mode === 'hotel' && !propertyFields.classList.contains('hidden');
+    submit.disabled = awaitingProperty && !property.value;
   }
 });
 
 document.getElementById('login-email').addEventListener('input', resetPropertySelection);
+document.getElementById('login-property').addEventListener('change', (event) => {
+  document.getElementById('login-submit').disabled = !event.currentTarget.value;
+});
+document.getElementById('login-change-account').addEventListener('click', () => {
+  resetPropertySelection();
+  const error = document.getElementById('login-error');
+  error.className = 'error-text hidden';
+  const email = document.getElementById('login-email');
+  email.value = '';
+  email.focus();
+});
 
 document.getElementById('logout-btn').addEventListener('click', async () => {
   try { await api('/auth/logout', { method: 'POST', body: '{}' }); } catch {}
